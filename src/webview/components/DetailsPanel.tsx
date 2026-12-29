@@ -1,0 +1,182 @@
+import * as React from 'react';
+import { UNCOMMITTED } from '../../shared/messages';
+import { clearSelection, post, revealCommit, updateUi } from '../controller';
+import { IconButton } from '../icons';
+import { useGraphStore } from '../store/graphStore';
+import { formatFullDate } from '../utils/dateFormatter';
+import { Avatar } from './Avatar';
+import { FileList } from './FileList';
+import { Resizer } from './Resizer';
+import { useRichText } from './RichText';
+
+const signatures: Record<string, string> = {
+  G: '✓ Good signature',
+  U: '✓ Good signature, unknown validity',
+  X: 'Good signature that has expired',
+  Y: 'Good signature made by an expired key',
+  R: '✗ Good signature made by a revoked key',
+  B: '✗ Bad signature',
+  E: 'Signed, but the signature could not be checked',
+};
+
+/** Shows the selected row, tag, or comparison of two commits. */
+export const DetailsPanel: React.FC<{ location: 'right' | 'bottom' }> = ({ location }) => {
+  const isOpen = useGraphStore((s) => !!(s.selectedHash || s.comparison || s.tag));
+  const comparison = useGraphStore((s) => s.comparison);
+  const tag = useGraphStore((s) => s.tag);
+  const width = useGraphStore((s) => s.ui.detailsWidth);
+  const height = useGraphStore((s) => s.ui.detailsHeight);
+  if (!isOpen) return null;
+
+  const isRight = location === 'right';
+  return (
+    <>
+      <Resizer
+        className={`resizer ${isRight ? 'vertical' : 'horizontal'}`}
+        axis={isRight ? 'x' : 'y'}
+        onStart={() => (distance) => {
+          if (isRight) updateUi({ detailsWidth: Math.max(260, Math.min(window.innerWidth * 0.7, width - distance)) });
+          else updateUi({ detailsHeight: Math.max(120, Math.min(window.innerHeight * 0.75, height - distance)) });
+        }}
+      />
+      <aside className="details" style={isRight ? { width, maxWidth: '70%' } : { height, maxHeight: '75%' }} aria-label="Details">
+        <div className="details-header">
+          <strong className="grow">{tag ? 'Tag' : comparison ? 'Comparison' : 'Details'}</strong>
+          <IconButton
+            icon={isRight ? 'dockBottom' : 'dockRight'}
+            label={isRight ? 'Move to the Bottom' : 'Move to the Right'}
+            onClick={() => updateUi({ detailsLocation: isRight ? 'bottom' : 'right' })}
+          />
+          <IconButton icon="close" label="Close (Escape)" onClick={clearSelection} />
+        </div>
+        <div className="details-body">{tag ? <Tag /> : comparison ? <ComparisonView /> : <Commit />}</div>
+      </aside>
+    </>
+  );
+};
+
+const CommitLink: React.FC<{ hash: string }> = ({ hash }) =>
+  hash === UNCOMMITTED ? (
+    <span>Working tree</span>
+  ) : (
+    <button className="link" title="Go to this commit" onClick={() => revealCommit(hash)}>
+      {hash.slice(0, 7)}
+    </button>
+  );
+
+const Tag: React.FC = () => {
+  const tag = useGraphStore((s) => s.tag)!;
+  const renderText = useRichText();
+  return (
+    <>
+      <h2>{tag.name}</h2>
+      <Person name={tag.tagger} email={tag.email} date={tag.date} />
+      <div className="message-body">{renderText(tag.message)}</div>
+    </>
+  );
+};
+
+const ComparisonView: React.FC = () => {
+  const { from, to, stats, files } = useGraphStore((s) => s.comparison)!;
+  return (
+    <>
+      <h2>
+        <CommitLink hash={from} /> → <CommitLink hash={to} />
+      </h2>
+      <FileList key={`${from}..${to}`} from={from} to={to} stats={stats} files={files} />
+    </>
+  );
+};
+
+const Person: React.FC<{ name: string; email: string; date: string }> = ({ name, email, date }) => (
+  <div className="person">
+    <Avatar name={name} email={email} large />
+    <div className="grow">
+      <div className="ellipsis">
+        <strong>{name}</strong> <a href={`mailto:${email}`}>{email}</a>
+      </div>
+      <div className="muted">{formatFullDate(date)}</div>
+    </div>
+  </div>
+);
+
+const Commit: React.FC = () => {
+  const row = useGraphStore((s) => s.rows.find((r) => r.hash === s.selectedHash));
+  const detail = useGraphStore((s) => s.detail);
+  const renderText = useRichText();
+  if (!row) return <div className="muted">Loading…</div>;
+
+  const isUncommitted = row.hash === UNCOMMITTED;
+  const isCommit = !isUncommitted && !row.stash;
+  return (
+    <>
+      <h2>{renderText(row.message)}</h2>
+      {detail?.body && <div className="message-body">{renderText(detail.body)}</div>}
+      {isCommit && <Person name={row.author} email={row.email} date={row.date} />}
+
+      {!isUncommitted && (
+        <div className="facts">
+          <span>{row.stash ? 'Stash' : 'Commit'}</span>
+          <span>
+            <button className="link" title="Copy the full hash" onClick={() => post({ type: 'copyText', payload: { text: row.hash } })}>
+              {row.hash.slice(0, 12)}
+            </button>
+          </span>
+          {row.parents.length > 0 && (
+            <>
+              <span>{row.stash ? 'Based on' : row.parents.length > 1 ? 'Parents' : 'Parent'}</span>
+              <span style={{ display: 'flex', gap: 8 }}>
+                {row.parents.map((p) => (
+                  <CommitLink key={p} hash={p} />
+                ))}
+              </span>
+            </>
+          )}
+          {isCommit && detail && (detail.committer !== row.author || detail.committerEmail !== row.email) && (
+            <>
+              <span>Committer</span>
+              <span title={formatFullDate(detail.commitDate)}>{detail.committer}</span>
+            </>
+          )}
+          {detail && signatures[detail.signature] && (
+            <>
+              <span>Signature</span>
+              <span>{signatures[detail.signature]}</span>
+            </>
+          )}
+        </div>
+      )}
+
+      {isUncommitted && (
+        <div className="actions">
+          <button className="button primary" onClick={() => post({ type: 'openSourceControl' })}>
+            Commit…
+          </button>
+          <button className="button" onClick={() => post({ type: 'stashChanges' })}>
+            Stash…
+          </button>
+        </div>
+      )}
+      {row.stash && (
+        <div className="actions">
+          <button className="button primary" onClick={() => post({ type: 'stashApply', payload: { stash: row.stash! } })}>
+            Apply
+          </button>
+          <button className="button" onClick={() => post({ type: 'stashPop', payload: { stash: row.stash! } })}>
+            Pop
+          </button>
+          <button className="button" onClick={() => post({ type: 'stashDrop', payload: { stash: row.stash! } })}>
+            Drop…
+          </button>
+        </div>
+      )}
+
+      {detail ? (
+        <FileList key={row.hash} from={detail.parents[0]} to={detail.hash} stats={detail.stats} files={detail.changedFiles} />
+      ) : (
+        <div className="muted">Loading…</div>
+      )}
+      {isCommit && row.parents.length > 1 && <p className="muted">Changes are relative to the first parent.</p>}
+    </>
+  );
+};

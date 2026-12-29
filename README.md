@@ -2,22 +2,10 @@
 
 > A modern, high-performance Git commit graph visualization for VS Code.
 >
-> Built as an open-source replacement for the abandoned Git Graph extension.
+> An independent, open-source alternative for people who miss an actively maintained Git graph.
 
 <p align="center">
-  <img src="./media/branchscope-icon.svg" width="80" alt="BranchScope logo">
-</p>
-
-<p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=YOUR_PUBLISHER.branchscope">
-    <img src="https://img.shields.io/visual-studio-marketplace/v/YOUR_PUBLISHER.branchscope?style=flat-square" alt="Version">
-  </a>
-  <a href="https://github.com/YOUR_USERNAME/branchscope/blob/main/LICENSE">
-    <img src="https://img.shields.io/github/license/YOUR_USERNAME/branchscope?style=flat-square" alt="License">
-  </a>
-  <a href="https://github.com/YOUR_USERNAME/branchscope/issues">
-    <img src="https://img.shields.io/github/issues/YOUR_USERNAME/branchscope?style=flat-square" alt="Issues">
-  </a>
+  <img src="./media/branchscope-icon.png" width="80" alt="BranchScope logo">
 </p>
 
 ---
@@ -25,43 +13,40 @@
 ## ✨ Features
 
 ### 🌳 Interactive Commit Graph
-- **Canvas-rendered** visual graph of your entire Git history
-- Smooth bezier, straight, or angular branch lines
-- Color-coded branches with persistent lane assignment
-- Handles repositories with **10,000+ commits** at 60fps
-
-### 🔍 Smart Search & Filter
-- Filter commits by **message, author, hash, file, or date range**
-- Real-time highlighting of matching commits
-- "Jump to commit" with hash autocomplete
-
-### 🏷️ Branch Management
-- Show/hide local and remote branches
-- Visual branch filter sidebar
-- See which branch is currently checked out
+- Fast canvas graph with bezier, straight, or angular lines, and lanes that stay put as more history loads
+- Uncommitted changes and stashes shown right where they belong
+- **Drag a branch label onto another** to merge or rebase
+- Point at a commit in the graph to see which branches and tags contain it
+- Resizable columns, zoom, muted merge commits, custom colors
+- Refreshes automatically when the repository changes
 
 ### 📋 Commit Details
-- Click any commit to see full details
-- View changed files, diff stats, and inline diffs
-- Copy commit hash with one click
+- Docked on the right or at the bottom, with files as a tree or a list
+- Diffs in VS Code's own editor, for commits, stashes, uncommitted changes, and any two commits you compare
+- Open a file as it was in a commit, or compare it with your working copy
+- **Code review:** tick off files as you read them, and resume later
+- Clickable links and issue numbers, emoji shortcodes, and basic Markdown in messages
+- Signature status and annotated tag details
 
-### ⚡ Git Operations (Right-Click)
-- **Checkout** any commit or branch
-- **Create branch** from any point in history
-- **Cherry-pick** commits
-- **Revert** commits
-- **Reset** (soft / mixed / hard)
-- **View on GitHub/GitLab/Bitbucket** (auto-detects remote)
+### 🔍 Search & Filter
+- Search loaded commits by **message, author, hash, or changed file**
+- Sidebar with branches, tags, and stashes; hide branches or define your own filters such as `feature/*`
+- History of a single file, including renames
+
+### ⚡ Git Operations
+- **Commits:** checkout, create branch, add tag, merge, cherry-pick, revert, reset, drop
+- **Branches:** checkout, merge, rebase, rename, delete (also on the remote), push, pull, create pull request
+- **Tags:** view, push, delete (also on the remote)
+- **Stashes:** create, apply, pop, drop, turn into a branch
+- **Uncommitted changes:** stash, discard, delete untracked files
+- **Remotes:** fetch, pull, push, add, edit, and remove remotes
+- Continue, skip, or abort when an operation stops on conflicts
+- Actions that can lose work ask for confirmation first
 
 ### 🎨 Native VS Code Feel
-- Automatically adapts to your **dark or light theme**
-- Uses VS Code fonts, colors, and UI patterns
-- Keyboard shortcut: `Ctrl+Shift+G` / `Cmd+Shift+G`
-
-### 🚀 Performance
-- Virtual scrolling — only renders what's visible
-- Lazy loading — fetches commits as you scroll
-- High-DPI display support for crisp rendering on Retina screens
+- Follows your color theme and fonts, light or dark
+- Supports workspaces with several repositories
+- Sends no telemetry; author avatars are drawn locally from initials
 
 ---
 
@@ -80,38 +65,47 @@ code --install-extension branchscope-x.x.x.vsix
 
 ### From Source
 ```bash
-git clone https://github.com/YOUR_USERNAME/branchscope.git
-cd branchscope
+git clone https://github.com/NIHAR-SARKAR/BranchScope.git
+cd BranchScope
 npm install
 npm run build
-# Press F5 in VS Code to launch Extension Development Host
 ```
+
+### Debugging in VS Code
+1. Open the project in VS Code.
+2. Press `F5` (or go to **Run → Start Debugging**) to launch the **Extension Development Host**.
+3. The pre-launch task will run `npm run watch` and rebuild on file changes.
+4. In the new VS Code window, open any Git repository and run **"BranchScope: Open Graph"**.
+5. Set breakpoints in `src/extension.ts` or the webview code; they will be hit in the debug session.
 
 ---
 
 ## 🚀 Usage
 
 ### Open the Graph
+- **Activity Bar:** Click the BranchScope icon, then **Open Graph**
 - **Command Palette:** `Ctrl+Shift+P` → "BranchScope: Open Graph"
-- **Keyboard Shortcut:** `Ctrl+Shift+G` / `Cmd+Shift+G`
+- **Keyboard Shortcut:** `Ctrl+Alt+G` / `Cmd+Alt+G`
 - **Source Control Panel:** Click the BranchScope icon in the SCM title bar
 
 ### Navigate the Graph
-- **Scroll** to move through history
-- **Click** a commit to select it and view details
-- **Double-click** a commit to checkout immediately
-- **Shift+click** a second commit to select a range for comparison
-- **Ctrl/Cmd + scroll** to zoom in and out
-- **Middle-drag** to pan the canvas
+- **Click** a commit to view its details, **double-click** a commit or branch label to check it out
+- **Shift/Ctrl/Cmd+click** a second commit to compare the two
+- **Right-click** commits, branches, tags, stashes, uncommitted changes, files, or the column header for all actions
+- **Ctrl/Cmd+scroll** to zoom, **middle-drag** to pan a wide graph
+- **⋯** in the toolbar has columns, details position, zoom, and remotes
 
-### Interact with Commits
-- **Right-click** any commit dot to access the full context menu:
-  - Checkout, create branch, cherry-pick, revert, reset
-  - Copy hash, view on remote, compare with previous
+### Keyboard Shortcuts
 
-### Search & Filter
-- Type in the top search bar to filter commits in real time
-- Toggle branch visibility in the left sidebar
+| Keys | Action |
+|------|--------|
+| `Ctrl/Cmd+F` | Search; then `Enter` / `Shift+Enter` for the next / previous match |
+| `Ctrl/Cmd+H` | Go to the checked-out commit |
+| `Ctrl/Cmd+R` | Refresh |
+| `Ctrl/Cmd+S`, `Ctrl/Cmd+Shift+S` | Next / previous stash |
+| `↑` / `↓` | Commit above / below |
+| `Ctrl/Cmd+↑` / `↓` | Child / parent on the same branch; add `Shift` for the other branch of a merge |
+| `Esc` | Close the details |
 
 ---
 
@@ -119,37 +113,40 @@ npm run build
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `branchscope.defaultShowRemoteBranches` | `true` | Show remote branches when opening the graph |
-| `branchscope.dateFormat` | `"relative"` | Date format: `relative`, `iso`, or `short` |
-| `branchscope.graphStyle` | `"bezier"` | Branch line style: `bezier`, `straight`, or `angular` |
-| `branchscope.commitLimit` | `500` | Number of commits to load initially |
-| `branchscope.zoomLevel` | `1.0` | Default zoom level (0.5 to 2.0) |
+| `branchscope.defaultShowRemoteBranches` | `true` | Show remote branches when opening the graph. |
+| `branchscope.dateFormat` | `"relative"` | Date format for commit timestamps. One of `relative`, `iso`, `short`. |
+| `branchscope.graphStyle` | `"bezier"` | Branch line rendering style. One of `bezier`, `straight`, `angular`. |
+| `branchscope.commitLimit` | `500` | Number of commits to load at a time. |
+| `branchscope.zoomLevel` | `1` | Zoom level when opening the graph. |
+| `branchscope.autoRefresh` | `true` | Update the graph automatically when the repository changes. |
+| `branchscope.showTags` | `true` | Show tags, and commits that only tags refer to. |
+| `branchscope.showStashes` | `true` | Show stashes in the graph. |
+| `branchscope.showUncommittedChanges` | `true` | Show uncommitted changes as the first row of the graph. |
+| `branchscope.showCurrentBranchOnly` | `false` | Show only the checked-out branch and its upstream when opening a repository. |
+| `branchscope.loadMoreAutomatically` | `true` | Load more commits when scrolling to the end, instead of showing a button. |
+| `branchscope.scrollToHead` | `false` | Scroll to the checked-out commit when opening a repository. |
+| `branchscope.muteMergeCommits` | `true` | Show merge commits in a muted color. |
+| `branchscope.muteUnreachableCommits` | `false` | Show commits that are not part of the checked-out branch in a muted color. |
+| `branchscope.renderMarkdown` | `true` | Render bold, italic and `code` in commit messages. |
+| `branchscope.renderEmoji` | `true` | Show emoji for shortcodes such as :bug: in commit messages. |
+| `branchscope.onlyFollowFirstParent` | `false` | Follow only the first parent of merge commits. |
+| `branchscope.includeReflogs` | `false` | Also show commits that only the reflog refers to, such as those lost in a reset. |
+| `branchscope.useMailmap` | `true` | Use the repository's .mailmap file for author names. |
+| `branchscope.fetchPrune` | `false` | When fetching, remove remote branches that no longer exist on the remote. |
+| `branchscope.fetchPruneTags` | `false` | When fetching, remove local tags that do not exist on the remote. This also deletes tags you have not pushed. |
+| `branchscope.openFilesBeside` | `true` | Open files and diffs next to the graph instead of on top of it. |
+| `branchscope.showStatusBarItem` | `true` | Show a button in the status bar that opens the graph. |
+| `branchscope.dateType` | `"author"` | Which date of a commit to show. One of `author`, `commit`. |
+| `branchscope.commitOrder` | `"topo"` | Order of the commits. Parents always come after their children. One of `topo`, `date`, `author-date`. |
+| `branchscope.graphColors` | `[]` | Colors of the branch lines, such as #2f81f7. Leave empty for the built-in palette. |
+| `branchscope.issueLinks` | `[]` | Turns text in commit messages into links, e.g. `{ "pattern": "ABC-(\\d+)", "url": "https://issues.example.com/ABC-$1" }`. When empty, `#123` links to the issues of GitHub, GitLab and Bitbucket repositories. |
+| `branchscope.branchPatterns` | `[]` | Quick filters for the branch list, e.g. `{ "name": "Features", "glob": "feature/*" }`. Names of remote branches start with the remote, as in `origin/feature/x`. |
+| `branchscope.pullRequestUrl` | `""` | Address for creating pull requests on other hosts. `${repoUrl}` and `${branch}` are replaced, e.g. `${repoUrl}/compare/main...${branch}`. |
 
 Open settings with `Ctrl+,` and search for **"BranchScope"**.
 
 ---
 
-## 🖼️ Screenshots
-
-<p align="center">
-  <em>Main graph view with branch lanes and commit details</em>
-  <br><br>
-  <img src="./docs/screenshots/main-view.png" width="800" alt="Main view">
-</p>
-
-<p align="center">
-  <em>Right-click context menu with Git operations</em>
-  <br><br>
-  <img src="./docs/screenshots/context-menu.png" width="400" alt="Context menu">
-</p>
-
-<p align="center">
-  <em>Search and branch filtering</em>
-  <br><br>
-  <img src="./docs/screenshots/search-filter.png" width="800" alt="Search and filter">
-</p>
-
----
 
 ## 🛠️ Requirements
 
@@ -165,8 +162,8 @@ Contributions are welcome! Here's how to get started:
 
 ```bash
 # 1. Fork and clone
-git clone https://github.com/NIHAR-SARKAR/branchscope.git
-cd branchscope
+git clone https://github.com/NIHAR-SARKAR/BranchScope.git
+cd BranchScope
 
 # 2. Install dependencies
 npm install
@@ -177,6 +174,7 @@ npm test
 # 4. Start development
 npm run watch
 # Press F5 in VS Code to launch the Extension Development Host
+# See README "Debugging in VS Code" section for details
 ```
 
 ### Development Guidelines
@@ -186,7 +184,7 @@ npm run watch
 - Ensure **VS Code theme compatibility** for all UI colors
 
 ### Reporting Issues
-Found a bug or have a feature request? [Open an issue](https://github.com/YOUR_USERNAME/branchscope/issues) and include:
+Found a bug or have a feature request? [Open an issue](https://github.com/NIHAR-SARKAR/BranchScope/issues) and include:
 - VS Code version
 - Git version (`git --version`)
 - Steps to reproduce
@@ -196,29 +194,21 @@ Found a bug or have a feature request? [Open an issue](https://github.com/YOUR_U
 
 ## 📋 Roadmap
 
-- [x] Interactive canvas-based commit graph
-- [x] Right-click Git operations
-- [x] Search and filter
-- [x] Branch show/hide
-- [x] Virtual scrolling & lazy loading
-- [ ] Commit range comparison with diff view
-- [ ] File history mode (`git log --follow`)
-- [ ] Stash visualization
-- [ ] Tag management (add, delete, annotate)
+- [ ] Search by date range
+- [ ] Interactive rebase
 - [ ] Merge conflict preview
 - [ ] Export graph as PNG/SVG
-- [ ] Custom color palettes
 
 ---
 
 ## 📄 License
 
-[MIT](LICENSE) © YOUR_NAME
+[MIT](LICENSE) © BranchScope Contributors
 
 ---
 
 ## 🙏 Acknowledgements
 
-BranchScope was inspired by the community need for a modern, open-source Git graph viewer after the original Git Graph extension was discontinued. Built with gratitude for the open-source community.
+BranchScope was inspired by [Git Graph](https://github.com/mhutchie/vscode-git-graph) by Michael Hutchison, which has not had a release since 2021.
 
-> **Note:** BranchScope is a completely independent implementation. It does not share code with the original Git Graph extension.
+> **Note:** BranchScope is a completely independent implementation. It contains no code from Git Graph and is not affiliated with it.

@@ -1,0 +1,56 @@
+import { useEffect } from 'react';
+import { clearSelection, refresh, scrollToCommit, selectAdjacent, selectRelative, selectStash } from '../controller';
+import { useGraphStore } from '../store/graphStore';
+
+/** Registers the graph's keyboard shortcuts. */
+export function useShortcuts(focusSearch: () => void): void {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!handleKey(e, focusSearch)) return;
+      // Otherwise VS Code would also run its own command for the same keys.
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [focusSearch]);
+}
+
+function handleKey(e: KeyboardEvent, focusSearch: () => void): boolean {
+  const { selectedHash, comparison, tag, repoState } = useGraphStore.getState();
+  const ctrl = e.ctrlKey || e.metaKey;
+  const isTyping = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+
+  if (ctrl && !e.altKey) {
+    switch (e.key.toLowerCase()) {
+      case 'f':
+        focusSearch();
+        return true;
+      case 'h':
+        if (repoState?.status.head) scrollToCommit(repoState.status.head);
+        return true;
+      case 'r':
+        refresh();
+        return true;
+      case 's':
+        selectStash(e.shiftKey ? -1 : 1);
+        return true;
+    }
+  }
+  if (isTyping) return false;
+
+  switch (e.key) {
+    case 'Escape':
+      if (!selectedHash && !comparison && !tag) return false;
+      clearSelection();
+      return true;
+    case 'ArrowUp':
+    case 'ArrowDown':
+      if (!selectedHash || comparison) return false;
+      if (ctrl) selectRelative(e.key === 'ArrowUp' ? 'child' : 'parent', e.shiftKey);
+      else selectAdjacent(e.key === 'ArrowUp' ? -1 : 1);
+      return true;
+    default:
+      return false;
+  }
+}
