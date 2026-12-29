@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Operations } from '../operations';
-import { FakeHost } from './fakeHost';
+import { FakeHost, MemoryStorage } from './fakeHost';
 import { TestRepo } from './testRepo';
 import { resetPrompts, shown } from './vscodeStub';
 
@@ -14,7 +14,7 @@ describe('committing', () => {
   beforeEach(() => {
     repo = new TestRepo();
     host = new FakeHost();
-    operations = new Operations(repo.client, host);
+    operations = new Operations(repo.client, host, new MemoryStorage());
     resetPrompts();
   });
   afterEach(() => repo.dispose());
@@ -37,6 +37,16 @@ describe('committing', () => {
     await client.commit({ message: '#1 is not a comment\n\nBody', newBranch: 'start' });
     expect(log('%B')).toBe('#1 is not a comment\n\nBody');
     expect(await client.getCurrentBranch()).toBe('start');
+  });
+
+  it('waits for every click before the changes are read again', async () => {
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) repo.write(name, name);
+    const { unstaged } = await repo.client.getWorkingTree();
+    void operations.handle({ type: 'stage', payload: { files: [unstaged[0]] } });
+    const settled = operations.whenFilesSettle();
+    void operations.handle({ type: 'stage', payload: { files: [unstaged[1]] } });
+    await settled;
+    expect(await names()).toEqual({ staged: ['A a.txt', 'A b.txt'], unstaged: ['U c.txt'] });
   });
 
   it('shows a partly staged file on both sides, and treats a rename as one', async () => {

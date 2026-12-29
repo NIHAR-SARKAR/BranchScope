@@ -6,7 +6,7 @@ describe('parser', () => {
     expect(parseGitLog('', new Map())).toEqual([]);
     expect(parseRefs('').branches).toEqual([]);
     expect(parseChangedFiles('', '')).toEqual({ files: [], stats: { files: 0, insertions: 0, deletions: 0 } });
-    expect(parseStatus('')).toEqual({ changes: 0, conflicts: 0 });
+    expect(parseStatus('')).toEqual({ changes: 0, staged: 0, conflicts: 0 });
   });
 
   it('splits remote names that contain slashes', () => {
@@ -33,6 +33,6 @@ describe('parser', () => {
   });
 
   it('counts changes, conflicts and renames once', () => {
-    expect(parseStatus(['UU a', 'R  new', 'UU old name', '?? b', ''].join('\0'))).toEqual({ changes: 3, conflicts: 1 });
+    expect(parseStatus(['UU a', 'R  new', 'UU old name', '?? b', ''].join('\0'))).toEqual({ changes: 3, staged: 1, conflicts: 1 });
   });
 });

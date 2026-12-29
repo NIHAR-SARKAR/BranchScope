@@ -1,5 +1,5 @@
 import { UNCOMMITTED, type GitCommit, type GitRef } from '../../shared/messages';
-import { clearSelection, compareCommits, getSelectedRows, post, selectCommit, setHiddenRefs } from '../controller';
+import { clearSelection, compareCommits, getSelectedRows, isOnCurrentBranch, post, selectCommit, setHiddenRefs } from '../controller';
 import { useGraphStore } from '../store/graphStore';
 import type { MenuItem } from './ContextMenu';
 
@@ -23,9 +23,20 @@ export function rowMenu(row: GitCommit): MenuItem[] {
 export function selectionMenu(): MenuItem[] {
   const rows = getSelectedRows();
   const commits = rows.filter((r) => r.hash !== UNCOMMITTED);
+  const hashes = commits.map((r) => r.hash);
+  const areCommits = commits.length === rows.length && !rows.some((r) => r.stash);
+  const isOnBranch = isOnCurrentBranch(hashes);
   return [
+    ...(areCommits
+      ? [
+          ...(isOnBranch ? [{ label: 'Combine into One…', action: () => post({ type: 'combineCommits', payload: { hashes } }) }] : []),
+          ...(isOnBranch ? [] : [{ label: 'Cherry-Pick…', action: () => post({ type: 'cherryPick', payload: { hashes } }) }]),
+          { label: 'Revert…', action: () => post({ type: 'revert', payload: { hashes } }) },
+          'separator' as const,
+        ]
+      : []),
     { label: 'Compare Oldest with Newest', action: () => compareCommits(rows[rows.length - 1].hash, rows[0].hash) },
-    copy('Copy Hashes', commits.map((r) => r.hash).join('\n')),
+    copy('Copy Hashes', hashes.join('\n')),
     copy('Copy Messages', commits.map((r) => r.message).join('\n')),
     'separator',
     { label: 'Clear Selection', action: clearSelection },
@@ -65,18 +76,29 @@ function compareMenu(row: GitCommit): MenuItem[] {
 
 function commitMenu({ hash, parents }: GitCommit): MenuItem[] {
   const payload = { hash };
-  const hasChanges = (useGraphStore.getState().repoState?.status.changes ?? 0) > 0;
+  const status = useGraphStore.getState().repoState?.status;
+  const hasChanges = (status?.changes ?? 0) > 0;
+  const isOnBranch = isOnCurrentBranch([hash]);
+  // Merges cannot be rebased, but the message of the newest commit can always be changed.
+  const isEditable = isOnBranch && parents.length < 2;
   return [
     { label: 'Checkout…', action: () => post({ type: 'checkoutCommit', payload }) },
     { label: 'Create Branch…', action: () => post({ type: 'createBranch', payload }) },
     { label: 'Add Tag…', action: () => post({ type: 'addTag', payload }) },
     'separator',
-    { label: 'Merge into Current Branch…', action: () => post({ type: 'mergeCommit', payload }) },
-    { label: 'Cherry-Pick', action: () => post({ type: 'cherryPick', payload }) },
-    { label: 'Revert', action: () => post({ type: 'revert', payload }) },
+    ...(isOnBranch
+      ? []
+      : [
+          { label: 'Merge into Current Branch…', action: () => post({ type: 'mergeCommit', payload }) },
+          { label: 'Cherry-Pick…', action: () => post({ type: 'cherryPick', payload: { hashes: [hash] } }) },
+        ]),
+    { label: 'Revert…', action: () => post({ type: 'revert', payload: { hashes: [hash] } }) },
     'separator',
+    ...(isEditable || hash === status?.head ? [{ label: 'Reword…', action: () => post({ type: 'reword', payload }) }] : []),
+    ...(isOnBranch && status?.staged ? [{ label: 'Add Staged Changes to This Commit', action: () => post({ type: 'fixup', payload }) }] : []),
+    ...(isEditable ? [{ label: 'Interactive Rebase from Here…', action: () => post({ type: 'planRebase', payload }) }] : []),
     { label: 'Reset Current Branch to Here…', danger: true, action: () => post({ type: 'reset', payload }) },
-    { label: 'Drop Commit…', danger: true, action: () => post({ type: 'dropCommit', payload }) },
+    ...(isEditable ? [{ label: 'Drop Commit…', danger: true, action: () => post({ type: 'dropCommit', payload }) }] : []),
     ...compareMenu({ hash } as GitCommit),
     ...(parents[0] || hasChanges ? (['separator'] as MenuItem[]) : []),
     ...(parents[0] ? [{ label: 'Compare with Previous', action: () => compareCommits(parents[0], hash) }] : []),

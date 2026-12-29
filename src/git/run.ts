@@ -24,6 +24,7 @@ export interface RunOptions {
   cwd?: string;
   input?: string;
   signal?: AbortSignal;
+  env?: Record<string, string>;
 }
 
 export function runGit(args: string[], options: RunOptions = {}): Promise<string> {
@@ -38,6 +39,7 @@ export function runGit(args: string[], options: RunOptions = {}): Promise<string
         GIT_TERMINAL_PROMPT: '0',
         // Reading the repository must not rewrite the index and retrigger the watcher.
         GIT_OPTIONAL_LOCKS: '0',
+        ...options.env,
       },
       shell: false,
       windowsHide: true,
@@ -83,4 +85,20 @@ export function runGit(args: string[], options: RunOptions = {}): Promise<string
 export function safeName(name: string): string {
   if (!name || name.startsWith('-')) throw new GitError(`Invalid name: "${name}"`, '');
   return name;
+}
+
+const versions = new Map<string, Promise<[number, number]>>();
+
+/** For options that older versions of Git do not know. */
+export async function isGitAtLeast(major: number, minor: number): Promise<boolean> {
+  let version = versions.get(gitPath);
+  if (!version) {
+    version = runGit(['--version']).then((out) => {
+      const match = out.match(/(\d+)\.(\d+)/);
+      return match ? [Number(match[1]), Number(match[2])] : [0, 0];
+    });
+    versions.set(gitPath, version);
+  }
+  const [actualMajor, actualMinor] = await version;
+  return actualMajor > major || (actualMajor === major && actualMinor >= minor);
 }

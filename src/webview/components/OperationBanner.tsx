@@ -7,18 +7,23 @@ import { useGraphStore } from '../store/graphStore';
 export const OperationBanner: React.FC = () => {
   const status = useGraphStore((s) => s.repoState?.status);
   if (!status?.operation) return null;
-  const { operation, conflicts } = status;
+  const { operation, conflicts, rebase } = status;
+  const isEditing = !!rebase?.isEditing && conflicts === 0;
   return (
     <div className="banner">
       <span className="grow">
-        <strong>A {operation} is in progress.</strong>{' '}
-        {conflicts > 0
+        <strong>
+          A {operation} is in progress{rebase && ` (step ${rebase.step} of ${rebase.total})`}.
+        </strong>{' '}
+        {isEditing
+          ? 'You can change the last commit now: stage your changes, then continue.'
+          : conflicts > 0
           ? `Resolve ${conflicts} conflicted file${conflicts === 1 ? '' : 's'} first.`
           : 'No conflicts left.'}
       </span>
-      {conflicts > 0 && (
+      {(conflicts > 0 || isEditing) && (
         <button className="button" onClick={() => selectCommit(UNCOMMITTED)}>
-          Show Conflicts
+          {isEditing ? 'Show Changes' : 'Show Conflicts'}
         </button>
       )}
       {operation === 'merge' ? (

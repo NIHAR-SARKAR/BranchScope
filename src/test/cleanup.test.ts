@@ -3,7 +3,7 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Operations } from '../operations';
 import { ignorePatterns } from '../webview/utils/ignorePatterns';
-import { FakeHost } from './fakeHost';
+import { FakeHost, MemoryStorage } from './fakeHost';
 import { TestRepo } from './testRepo';
 import { resetPrompts, trash } from './vscodeStub';
 
@@ -22,7 +22,7 @@ describe('discarding, ignoring and cleaning up', () => {
     repo.write('.gitignore', '*.log\nbuild/\n');
     repo.commit('a.txt', 'base\n', 'base');
     host = new FakeHost();
-    operations = new Operations(repo.client, host);
+    operations = new Operations(repo.client, host, new MemoryStorage());
     resetPrompts();
     trash.available = true;
     trash.received = [];

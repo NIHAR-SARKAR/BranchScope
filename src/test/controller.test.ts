@@ -109,7 +109,7 @@ describe('webview controller', () => {
       { fullName: 'refs/remotes/origin/main', name: 'main', remote: 'origin', type: 'remote', hash: 'h0', current: false, ahead: 0, behind: 0 },
     ],
     stashes: [{ index: 0, name: 'stash@{0}', hash: 's0', base: 'h1', message: 'wip', date: '' }],
-    status: { head: 'h0', branch: 'main', changes: 2, conflicts: 0, ...change },
+    status: { head: 'h0', branch: 'main', changes: 2, staged: 0, conflicts: 0, ...change },
   });
 
   it('shows uncommitted changes and stashes between the commits', () => {
@@ -282,6 +282,40 @@ describe('webview controller', () => {
     expect(sent.at(-1)).toEqual({ type: 'dialogConfirmed', payload: { id: 7, values: { force: true } } });
     controller.handleMessage({ type: 'dialogClosed', payload: { id: 7 } });
     expect(state().dialog).toBeNull();
+  });
+
+  it('edits the steps of a rebase, and closes the editor only when it has started', () => {
+    const commits = ['a', 'b', 'c'].map((hash) => ({ hash, shortHash: hash, author: '', date: '', message: hash, branches: [] }));
+    const plan = { base: 'x', name: 'x', head: 'c', branch: 'main', commits, pushed: 0, changes: 1, canMoveBranches: false };
+    controller.handleMessage({ type: 'rebasePlan', payload: plan });
+    controller.updateRebaseStep('b', { action: 'reword', message: 'B' });
+    controller.moveRebaseStep(2, 0);
+    controller.startRebase();
+    const steps = [{ hash: 'c', action: 'pick' }, { hash: 'a', action: 'pick' }, { hash: 'b', action: 'reword', message: 'B' }];
+    expect(sent.at(-1)).toEqual({ type: 'startRebase', payload: { plan, steps, autostash: true, moveBranches: false } });
+    expect(state().rebase).not.toBeNull();
+    controller.handleMessage({ type: 'rebaseStarted' });
+    expect(state().rebase).toBeNull();
+  });
+
+  it('does not show an outdated list of changes when the commit panel is opened again', () => {
+    const file = { path: 'a.txt', status: 'M' as const, insertions: 1, deletions: 0 };
+    const tree = { staged: [file], unstaged: [], conflicts: [], ours: '', theirs: '', headMessage: '', preparedMessage: '', recentMessages: [] };
+    controller.selectCommit(UNCOMMITTED);
+    controller.handleMessage({ type: 'workingTree', payload: tree });
+    // Selecting it again while it is open must not make it flicker.
+    controller.selectCommit(UNCOMMITTED);
+    expect(state().workingTree).toEqual(tree);
+    controller.selectCommit('h1');
+    controller.selectCommit(UNCOMMITTED);
+    expect(state().workingTree).toBeNull();
+  });
+
+  it('knows which commits belong to the current branch', () => {
+    answer(range(0, 4), false);
+    controller.handleMessage({ type: 'repoState', payload: { ...repoState({ head: 'h1' }), stashes: [] } });
+    expect(controller.isOnCurrentBranch(['h1', 'h3'])).toBe(true);
+    expect(controller.isOnCurrentBranch(['h0', 'h3'])).toBe(false);
   });
 
   it('toggles remote branches', () => {

@@ -8,6 +8,8 @@ import type {
   GitCommit,
   GitCommitDetail,
   GraphSettings,
+  RebasePlan,
+  RebaseStep,
   RepoEntry,
   RepoState,
   TagDetail,
@@ -38,6 +40,14 @@ export interface OpenDialog {
   spec: DialogSpec;
   values: DialogValues;
   state: DialogState;
+}
+
+/** An interactive rebase being prepared. */
+export interface RebaseDraft {
+  plan: RebasePlan;
+  steps: RebaseStep[];
+  autostash: boolean;
+  moveBranches: boolean;
 }
 
 export interface GraphState {
@@ -73,6 +83,7 @@ export interface GraphState {
   workingTree: WorkingTree | null;
   commitForm: CommitForm;
   dialog: OpenDialog | null;
+  rebase: RebaseDraft | null;
   /** Files left to review in the commit or comparison with this key. */
   review: { key: string; remaining: Set<string> } | null;
   /** Branches and tags that include a commit, by hash. */
@@ -140,6 +151,7 @@ export const initialState: GraphState = {
   workingTree: null,
   commitForm: emptyForm,
   dialog: null,
+  rebase: null,
   review: null,
   containing: new Map(),
   scrollTarget: null,

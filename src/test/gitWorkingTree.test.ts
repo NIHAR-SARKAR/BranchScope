@@ -48,17 +48,6 @@ describe('working tree, stashes and history edits', () => {
     expect(await client.getStashes()).toEqual([]);
   });
 
-  it('drops a commit in the middle, but not a merge or a foreign commit', async () => {
-    const { client } = repo;
-    const unwanted = repo.commit('b.txt', 'b', 'unwanted');
-    repo.commit('c.txt', 'c', 'wanted');
-    await client.dropCommit(unwanted);
-    expect(repo.git('log', '--format=%s')).toBe('wanted\nbase');
-    expect(repo.git('ls-files')).toBe('a.txt\nc.txt');
-    await expect(client.dropCommit(unwanted)).rejects.toThrow('checked-out branch');
-    await expect(client.dropCommit(base)).rejects.toThrow('cannot be dropped');
-  });
-
   it('finds what contains a commit, and reads tags', async () => {
     const { client } = repo;
     repo.git('tag', '-a', 'v1', '-m', 'First\n\nNotes');

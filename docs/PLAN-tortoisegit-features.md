@@ -1,6 +1,6 @@
 # Plan: TortoiseGit features for BranchScope
 
-Status: **approved. Release 0.5 is built; 0.6 is next.**
+Status: **approved. Releases 0.5 and 0.6 are built; 0.7 is next.**
 Date: 2026-12-29. Based on BranchScope 0.4.0 and the TortoiseGit manual (2.18; the newest release is 2.19.3).
 
 **How to review:** read section 1, answer the questions in section 2, then change any `[x]` to `[ ]` in section 4 for a feature you don't want (or the other way round). Everything else is explanation.
@@ -122,7 +122,7 @@ Size: **S** small, **M** medium, **L** large. "Today" is what 0.4.0 can do.
 | [x] | Clean up with preview | Deletes untracked files | Lists the files first; can include ignored files; uses the recycle bin | S |
 | [ ] | Change lists | – | Named groups of changed files. Stashes and branches usually do this better | M |
 
-### Release 0.6: edit history
+### Release 0.6: edit history (built)
 
 | Build | Feature | Today | How it works in VS Code | Size |
 |---|---|---|---|---|

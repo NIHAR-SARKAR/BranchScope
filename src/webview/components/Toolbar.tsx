@@ -22,6 +22,7 @@ export const Toolbar = forwardRef<HTMLInputElement, ToolbarProps>((props, search
   const repos = useGraphStore((s) => s.repos);
   const status = useGraphStore((s) => s.repoState?.status);
   const current = useGraphStore((s) => s.repoState?.branches.find((b) => b.current));
+  const undo = useGraphStore((s) => s.repoState?.undo);
   const hasRemote = useGraphStore((s) => (s.repoState?.remotes.length ?? 0) > 0);
   const fileHistoryPath = useGraphStore((s) => s.fileHistoryPath);
   const searchText = useGraphStore((s) => s.searchText);
@@ -116,6 +117,7 @@ export const Toolbar = forwardRef<HTMLInputElement, ToolbarProps>((props, search
             </IconButton>
           </>
         )}
+        {undo && <IconButton icon="undo" label={`Undo: ${undo}`} onClick={() => post({ type: 'undo' })} />}
         <IconButton icon="refresh" label="Refresh (Ctrl/Cmd+R)" onClick={refresh} />
         <IconButton icon="more" label="More Actions" onClick={(e) => showMenu(e, viewMenu(props.onFitWidth))} />
       </div>

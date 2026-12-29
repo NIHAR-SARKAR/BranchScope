@@ -30,6 +30,7 @@ interface Session {
 const UI_STATE_KEY = 'uiState';
 const MAX_RECENT_MESSAGES = 20;
 const messagesKey = (root: string) => `messages:${root}`;
+const undoKey = (root: string) => `undo:${root}`;
 const draftKey = (root: string) => `draft:${root}`;
 
 export const PANEL_TYPE = 'branchscope';
@@ -138,6 +139,11 @@ export class GraphPanel implements vscode.Disposable {
       onCommitted: (message) => void this.committed(root, message),
       ask: (dialog) => this.dialogs.ask(dialog),
       open: (hash) => this.open({ to: hash }),
+      openRebase: (plan) => this.post({ type: 'rebasePlan', payload: plan }),
+      onRebaseStarted: () => this.post({ type: 'rebaseStarted' }),
+    }, {
+      read: () => this.context.workspaceState.get(undoKey(root)),
+      write: async (state) => this.context.workspaceState.update(undoKey(root), state),
     });
     const session: Session = { git, operations, workingTreeReads: 0 };
     this.updateWatcher(session);
@@ -153,15 +159,21 @@ export class GraphPanel implements vscode.Disposable {
   /** Updates the branches and the number of uncommitted changes, which makes the graph read those again. */
   private async sendStatus(session: Session): Promise<void> {
     try {
-      const repoState = await session.git.getRepoState();
-      if (session === this.session) this.post({ type: 'repoState', payload: repoState });
+      await this.sendRepoState(session);
     } catch {
       // The repository can be briefly unreadable while git is writing; the next change retries.
     }
   }
 
+  private async sendRepoState(session: Session): Promise<void> {
+    const [repoState, undo] = await Promise.all([session.git.getRepoState(), session.operations.undoHistory.getLast()]);
+    if (session === this.session) this.post({ type: 'repoState', payload: { ...repoState, undo: undo?.title } });
+  }
+
   private async sendWorkingTree(session: Session): Promise<void> {
     const read = ++session.workingTreeReads;
+    await session.operations.whenFilesSettle();
+    if (read !== session.workingTreeReads) return;
     const workingTree = await session.git.getWorkingTree();
     if (session !== this.session || read !== session.workingTreeReads) return;
     const recentMessages = this.context.globalState.get<string[]>(messagesKey(session.git.root), []);
@@ -231,6 +243,8 @@ export class GraphPanel implements vscode.Disposable {
 
   private async handle(message: WebToExtMessage, session: Session): Promise<void> {
     if (this.dialogs.handle(message)) return;
+    // A list that is being read now would undo this click on the screen. Another one is read afterwards.
+    if (message.type === 'stage' || message.type === 'unstage') session.workingTreeReads++;
     const { git } = session;
     switch (message.type) {
       case 'ready':
@@ -262,7 +276,7 @@ export class GraphPanel implements vscode.Disposable {
       }
 
       case 'requestRepoState':
-        this.post({ type: 'repoState', payload: await git.getRepoState() });
+        await this.sendRepoState(session);
         return;
 
       case 'requestCommitDetails':

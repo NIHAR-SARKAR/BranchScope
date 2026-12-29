@@ -26,17 +26,18 @@ const statusNames: Record<ChangedFile['status'], string> = {
 export const CommitPanel: React.FC = () => {
   const workingTree = useGraphStore((s) => s.workingTree);
   const operation = useGraphStore((s) => s.repoState?.status.operation);
+  const isEditing = useGraphStore((s) => !!s.repoState?.status.rebase?.isEditing);
   if (!workingTree) return <div className="muted">Loading…</div>;
   const { staged, unstaged, conflicts } = workingTree;
   return (
     <>
-      {operation && operation !== 'merge' ? (
+      {operation && operation !== 'merge' && (
         <p className="muted">
           A {operation} is in progress. Stage your changes, then choose <strong>Continue</strong> above.
+          {isEditing && ' That adds them to the last commit. To make separate commits instead, commit here first.'}
         </p>
-      ) : (
-        <CommitFormView />
       )}
+      {(!operation || operation === 'merge' || isEditing) && <CommitFormView />}
       {conflicts.length > 0 && <Conflicts {...workingTree} />}
       {staged.length > 0 && <FileSection title="Staged" files={staged} staged />}
       {unstaged.length > 0 && <FileSection title="Changes" files={unstaged} staged={false} />}

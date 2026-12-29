@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Operations } from '../operations';
 import { UNCOMMITTED } from '../shared/messages';
-import { FakeHost } from './fakeHost';
+import { FakeHost, MemoryStorage } from './fakeHost';
 import { TestRepo } from './testRepo';
 import { resetPrompts, shown } from './vscodeStub';
 
@@ -46,7 +46,7 @@ describe('conflicts', () => {
 
     repo.git('reset', '-q', '--hard', base);
     repo.commit('a.txt', 'again\n', 'again');
-    await expect(repo.client.cherryPick(feat)).rejects.toThrow();
+    await expect(repo.client.cherryPick([feat])).rejects.toThrow();
     expect(await repo.client.getOperation()).toBe('cherry-pick');
     await repo.client.finishOperation('cherry-pick', 'abort');
     expect(await repo.client.getOperation()).toBeUndefined();
@@ -99,7 +99,7 @@ describe('conflicts', () => {
     repo.commit('a.txt', 'main\n', 'main work');
     const host = new FakeHost();
     resetPrompts('Mark as Resolved Anyway');
-    const operations = new Operations(client, host);
+    const operations = new Operations(client, host, new MemoryStorage());
     await operations.tagsAndStashes.applyStash('pop', (await client.getStashes())[0]);
     expect(shown).toEqual(['BranchScope: The changes were applied with 1 conflicted file. Resolve them in the graph.']);
     expect(host.opened).toEqual([UNCOMMITTED]);

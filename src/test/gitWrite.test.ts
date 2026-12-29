@@ -51,10 +51,10 @@ describe('changing a repository', () => {
     repo.git('checkout', '-q', 'main');
     repo.git('merge', '-q', '--no-ff', '-m', 'merge', 'feat');
     const merge = repo.git('rev-parse', 'HEAD');
-    await repo.client.revert(merge, 1);
+    await repo.client.revert([merge], { mainline: 1 });
     expect(repo.git('ls-files')).toBe('a.txt');
     repo.git('reset', '-q', '--hard', base);
-    await repo.client.cherryPick(merge, 1);
+    await repo.client.cherryPick([merge], { mainline: 1 });
     expect(repo.git('ls-files')).toBe('a.txt\nf.txt');
   });
 

@@ -22,6 +22,44 @@ export function mergeArgs(ref: string, { mode = 'default', noCommit, message }: 
   return [...args, safeName(ref)];
 }
 
+export interface PickOptions {
+  /** For merges: the parent, counted from 1, whose side is kept. */
+  mainline?: number;
+  noCommit?: boolean;
+  /** Mentions the original commit in the message. */
+  recordOrigin?: boolean;
+}
+
+const pickOptions = ({ mainline, noCommit }: PickOptions) => [
+  ...(mainline ? ['-m', String(mainline)] : []),
+  ...(noCommit ? ['--no-commit'] : []),
+];
+
+export function cherryPickArgs(hashes: string[], options: PickOptions = {}): string[] {
+  return ['cherry-pick', ...pickOptions(options), ...(options.recordOrigin ? ['-x'] : []), ...hashes];
+}
+
+export function revertArgs(hashes: string[], options: PickOptions = {}): string[] {
+  return ['revert', '--no-edit', ...pickOptions(options), ...hashes];
+}
+
+export interface PlainRebaseOptions {
+  /** Checks out this branch first. */
+  branch?: string;
+  autostash?: boolean;
+  moveBranches?: boolean;
+}
+
+export function rebaseArgs(ref: string, { branch, autostash, moveBranches }: PlainRebaseOptions = {}): string[] {
+  return [
+    'rebase',
+    ...(autostash ? ['--autostash'] : []),
+    ...(moveBranches ? ['--update-refs'] : []),
+    safeName(ref),
+    ...(branch ? [safeName(branch)] : []),
+  ];
+}
+
 export interface PushTarget {
   remote: string;
   branch: string;

@@ -4,6 +4,8 @@ import * as React from 'react';
 const paths = {
   branch: 'M5 3.5v9M5 3.5a1.5 1.5 0 1 0-.01 0M5 12.5a1.5 1.5 0 1 0 .01 0M11 5.5a1.5 1.5 0 1 0-.01 0M11 5.5c0 3-6 2.5-6 5',
   commit: 'M8 10.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM1.5 8h4M10.5 8h4',
+  undo: 'M3 6h6.5a3.5 3.5 0 0 1 0 7H6M3 6l3-3M3 6l3 3',
+  grip: 'M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01',
   clock: 'M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM8 5v3l2 1.5',
   tag: 'M2.5 2.5h5l6 6-5 5-6-6zM5.5 5.5h.01',
   stash: 'M2.5 5.5h11v7h-11zM4 3h8M6.5 8.5h3',
@@ -42,7 +44,7 @@ export const Icon: React.FC<{ name: IconName; size?: number }> = ({ name, size =
     viewBox="0 0 16 16"
     fill="none"
     stroke="currentColor"
-    strokeWidth={name === 'more' ? 2 : 1.2}
+    strokeWidth={name === 'more' || name === 'grip' ? 2 : 1.2}
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden

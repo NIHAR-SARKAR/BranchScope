@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.0
+
+### Added
+- Interactive rebase in an editor of its own: pick, reword, squash, fixup, edit, drop, and reorder commits by dragging or with the keyboard.
+- Combine several commits into one, and change the message of any commit on the current branch.
+- Add staged changes to an older commit.
+- Undo for everything that changes the history of a branch: reset, drop, amend, reword, combine, and rebase. Uncommitted changes are kept.
+- Cherry-pick or revert several commits at once, without committing if you like, or with a note about the original commit.
+- When rebasing, set uncommitted changes aside and restore them afterwards, and move other branches along (needs Git 2.38).
+- A warning before commits that are already pushed are rewritten.
+- The banner shows how far a rebase has come, and you can commit while it is stopped at a commit to edit.
+
+### Changed
+- Dropping a commit works with uncommitted changes, and can drop the newest commit.
+- Actions in the menu of a commit appear only where they apply.
+
+### Fixed
+- A cherry-pick or revert of several commits was not recognized as being in progress between two commits.
+- When a commit turned out to be empty, the message did not say what to do.
+- In a narrow window, long branch names covered the date column.
+- The commit panel could show files from an earlier commit for a moment when it was opened again.
+- When ticking several files quickly, a tick could disappear for a moment.
+- The logo was missing from the description on the Marketplace page.
+
 ## 0.5.0
 
 ### Added

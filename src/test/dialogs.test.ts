@@ -3,7 +3,7 @@ import { Dialogs } from '../dialogs';
 import { fetchArgs, formatCommand, mergeArgs, pullArgs, pushArgs } from '../git/commands';
 import { Operations } from '../operations';
 import { UNCOMMITTED, type ExtToWebMessage } from '../shared/messages';
-import { FakeHost } from './fakeHost';
+import { FakeHost, MemoryStorage } from './fakeHost';
 import { TestRepo } from './testRepo';
 import { resetPrompts, shown } from './vscodeStub';
 
@@ -58,7 +58,7 @@ describe('options', () => {
     repo = new TestRepo();
     repo.commit('a.txt', 'base\n', 'base');
     host = new FakeHost();
-    operations = new Operations(repo.client, host);
+    operations = new Operations(repo.client, host, new MemoryStorage());
     resetPrompts();
   });
   afterEach(() => repo.dispose());

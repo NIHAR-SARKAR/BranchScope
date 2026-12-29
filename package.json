@@ -2,7 +2,7 @@
   "name": "branchscope",
   "displayName": "BranchScope",
   "description": "A modern, interactive Git commit graph for VS Code.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "NIHAR-SARKAR",
   "license": "MIT",
   "repository": {
@@ -79,6 +79,12 @@
         "command": "branchscope.stash",
         "title": "Stash Changes...",
         "category": "BranchScope"
+      },
+      {
+        "command": "branchscope.undo",
+        "title": "Undo Last History Change...",
+        "category": "BranchScope",
+        "icon": "$(discard)"
       },
       {
         "command": "branchscope.fetch",

@@ -123,9 +123,12 @@ export interface RepoStatus {
   /** Checked-out branch; undefined when HEAD is detached. */
   branch?: string;
   changes: number;
+  staged: number;
   conflicts: number;
   /** Operation git is waiting for the user to finish. */
   operation?: GitOperation;
+  /** How far a rebase has come. */
+  rebase?: { step: number; total: number; /** Stopped so that the last commit can be changed. */ isEditing: boolean };
 }
 
 export interface RepoState {
@@ -136,6 +139,42 @@ export interface RepoState {
   webUrl?: string;
   stashes: GitStash[];
   status: RepoStatus;
+  /** The change to the history that can be undone. */
+  undo?: string;
+}
+
+export type RebaseAction = 'pick' | 'reword' | 'squash' | 'fixup' | 'edit' | 'drop';
+
+export interface RebaseCommit {
+  hash: string;
+  shortHash: string;
+  author: string;
+  date: string;
+  message: string;
+  /** Other local branches that point at this commit. */
+  branches: string[];
+}
+
+/** Commits a rebase would rewrite, oldest first. */
+export interface RebasePlan {
+  /** Commit they are put on; undefined when the first commit is among them. */
+  base?: string;
+  name: string;
+  head: string;
+  branch?: string;
+  commits: RebaseCommit[];
+  /** How many of them are already on a remote. */
+  pushed: number;
+  /** Number of uncommitted changes. */
+  changes: number;
+  canMoveBranches: boolean;
+}
+
+export interface RebaseStep {
+  hash: string;
+  action: RebaseAction;
+  /** Message for the commit, or for the one that several are squashed into. */
+  message?: string;
 }
 
 export interface RepoEntry {
@@ -256,6 +295,8 @@ export type ExtToWebMessage =
   | { type: 'commitsFailed'; payload: { requestId: number; message: string } }
   | { type: 'commitDetails'; payload: GitCommitDetail }
   | { type: 'workingTree'; payload: WorkingTree }
+  | { type: 'rebasePlan'; payload: RebasePlan }
+  | { type: 'rebaseStarted' }
   /** The commit message was used and can be cleared. */
   | { type: 'committed' }
   | { type: 'dialog'; payload: { id: number; spec: DialogSpec; state: DialogState } }
@@ -309,8 +350,11 @@ export type WebToExtMessage =
   | { type: 'openRemote'; payload: { hash: string } }
   | { type: 'checkoutCommit'; payload: { hash: string } }
   | { type: 'createBranch'; payload: { hash: string } }
-  | { type: 'cherryPick'; payload: { hash: string } }
-  | { type: 'revert'; payload: { hash: string } }
+  /** Newest first, as in the graph. */
+  | { type: 'cherryPick' | 'revert' | 'combineCommits'; payload: { hashes: string[] } }
+  | { type: 'reword' | 'fixup' | 'planRebase'; payload: { hash: string } }
+  | { type: 'startRebase'; payload: { plan: RebasePlan; steps: RebaseStep[]; autostash: boolean; moveBranches: boolean } }
+  | { type: 'undo' }
   | { type: 'reset'; payload: { hash: string } }
   | { type: 'addTag'; payload: { hash: string } }
   | { type: 'mergeCommit' | 'dropCommit'; payload: { hash: string } }

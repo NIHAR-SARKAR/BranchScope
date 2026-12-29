@@ -2,8 +2,10 @@ import * as vscode from 'vscode';
 import type { GitClient } from '../git/gitClient';
 import { buildRemoteCommitUrl } from '../git/remoteUrl';
 import type { WebToExtMessage } from '../shared/messages';
+import { UndoHistory, type UndoStorage } from '../undo';
 import { BranchOperations } from './branches';
 import { CommitOperations } from './commits';
+import { HistoryOperations } from './history';
 import { RemoteOperations } from './remotes';
 import { Runner, short, type Host } from './runner';
 import { TagAndStashOperations } from './tagsAndStashes';
@@ -16,38 +18,61 @@ import { WorkingTreeOperations } from './workingTree';
 export class Operations {
   readonly branches: BranchOperations;
   readonly commits: CommitOperations;
+  readonly history: HistoryOperations;
   readonly remotes: RemoteOperations;
   readonly tagsAndStashes: TagAndStashOperations;
   readonly workingTree: WorkingTreeOperations;
 
-  constructor(git: GitClient, host: Host) {
-    const runner = new Runner(git, host);
+  readonly undoHistory: UndoHistory;
+  /** Wait for this before reading the uncommitted files, or some of the user's clicks are missing from the result. */
+  readonly whenFilesSettle: () => Promise<void>;
+
+  constructor(git: GitClient, host: Host, undoStorage: UndoStorage) {
+    this.undoHistory = new UndoHistory(git, undoStorage);
+    const runner = new Runner(git, host, this.undoHistory);
+    this.whenFilesSettle = () => runner.whenQuickActionsEnd();
     this.branches = new BranchOperations(runner);
     this.commits = new CommitOperations(runner, this.branches);
+    this.history = new HistoryOperations(runner);
     this.remotes = new RemoteOperations(runner);
     this.tagsAndStashes = new TagAndStashOperations(runner, this.remotes);
     this.workingTree = new WorkingTreeOperations(runner, this.remotes);
   }
 
   async handle(message: WebToExtMessage): Promise<void> {
-    const { branches, commits, remotes, tagsAndStashes, workingTree } = this;
+    const { branches, commits, history, remotes, tagsAndStashes, workingTree } = this;
     switch (message.type) {
       case 'checkoutCommit':
         return commits.checkout(message.payload.hash);
-      case 'cherryPick':
-        return commits.pickOrRevert('cherry-pick', message.payload.hash);
-      case 'revert':
-        return commits.pickOrRevert('revert', message.payload.hash);
       case 'reset':
         return commits.reset(message.payload.hash);
-      case 'dropCommit':
-        return commits.drop(message.payload.hash);
       case 'continueOperation':
         return commits.finish('continue');
       case 'skipOperation':
         return commits.finish('skip');
       case 'abortOperation':
         return commits.finish('abort');
+
+      case 'cherryPick':
+        return history.pickOrRevert('cherry-pick', message.payload.hashes);
+      case 'revert':
+        return history.pickOrRevert('revert', message.payload.hashes);
+      case 'reword':
+        return history.reword(message.payload.hash);
+      case 'combineCommits':
+        return history.combine(message.payload.hashes);
+      case 'fixup':
+        return history.fixup(message.payload.hash);
+      case 'dropCommit':
+        return history.drop(message.payload.hash);
+      case 'planRebase':
+        return history.plan(message.payload.hash);
+      case 'startRebase':
+        return history.start(message.payload.plan, message.payload.steps, message.payload);
+      case 'rebaseOnto':
+        return history.rebaseOnto(message.payload.ref);
+      case 'undo':
+        return history.undo();
 
       case 'createBranch':
         return branches.create(message.payload.hash);
@@ -57,8 +82,6 @@ export class Operations {
         return branches.mergeBranch(message.payload.ref);
       case 'mergeCommit':
         return branches.merge(message.payload.hash, `commit ${short(message.payload.hash)}`);
-      case 'rebaseOnto':
-        return branches.rebase(message.payload.ref);
       case 'renameBranch':
         return branches.rename(message.payload.name);
       case 'deleteBranch':

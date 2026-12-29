@@ -142,7 +142,15 @@ export class GitReader {
       this.exec(['status', '--porcelain', '-z']),
       this.getOperation(),
     ]);
-    return { head, branch, operation, ...parseStatus(status) };
+    const rebase = operation === 'rebase' ? await this.getRebaseProgress() : undefined;
+    return { head, branch, operation, rebase, ...parseStatus(status) };
+  }
+
+  private async getRebaseProgress(): Promise<RepoStatus['rebase']> {
+    const folder = path.join(await this.getGitDir(), 'rebase-merge');
+    const read = async (name: string) => Number(await fs.promises.readFile(path.join(folder, name), 'utf8').catch(() => 0));
+    const [step, total] = await Promise.all([read('msgnum'), read('end')]);
+    return total ? { step, total, isEditing: fs.existsSync(path.join(folder, 'amend')) } : undefined;
   }
 
   async getOperation(): Promise<GitOperation | undefined> {
@@ -153,7 +161,9 @@ export class GitReader {
     if (has('MERGE_HEAD')) return 'merge';
     if (has('CHERRY_PICK_HEAD')) return 'cherry-pick';
     if (has('REVERT_HEAD')) return 'revert';
-    return undefined;
+    // Between two commits of a longer cherry-pick or revert, only its list of steps is left.
+    const [next] = (await fs.promises.readFile(path.join(gitDir, 'sequencer/todo'), 'utf8').catch(() => '')).split(' ');
+    return next === 'pick' ? 'cherry-pick' : next === 'revert' ? 'revert' : undefined;
   }
 
   async getRepoState(): Promise<RepoState> {

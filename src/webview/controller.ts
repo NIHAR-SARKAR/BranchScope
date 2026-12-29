@@ -6,13 +6,14 @@ import type {
   GitCommit,
   GraphSettings,
   LogQuery,
+  RebaseStep,
   RepoState,
   UiState,
   WebToExtMessage,
 } from '../shared/messages';
-import { emptyForm, initialState, useGraphStore, type CommitForm } from './store/graphStore';
+import { emptyForm, initialState, useGraphStore, type CommitForm, type RebaseDraft } from './store/graphStore';
 import { setPalette } from './utils/colorManager';
-import { buildRows, findRelative } from './utils/rows';
+import { buildRows, findAncestors, findRelative } from './utils/rows';
 import type { SearchScope } from './utils/search';
 
 // All communication with the extension, and the state changes it causes.
@@ -133,7 +134,7 @@ export function handleMessage(message: ExtToWebMessage): void {
         root,
         repos,
         fileHistoryPath: filePath ?? null,
-        ...(changed ? { hiddenRefs: new Set<string>(), repoState: null, commits: [], hasMore: false, workingTree: null } : {}),
+        ...(changed ? { hiddenRefs: new Set<string>(), repoState: null, commits: [], hasMore: false, workingTree: null, rebase: null } : {}),
       });
       if (changed) {
         offeredMessage = '';
@@ -180,6 +181,18 @@ export function handleMessage(message: ExtToWebMessage): void {
     case 'committed':
       clearTimeout(saveDraftTimer);
       resetForm();
+      break;
+
+    case 'rebasePlan': {
+      const plan = message.payload;
+      const steps = plan.commits.map(({ hash }): RebaseStep => ({ hash, action: 'pick' }));
+      clearSelection();
+      setState({ rebase: { plan, steps, autostash: plan.changes > 0, moveBranches: false } });
+      break;
+    }
+
+    case 'rebaseStarted':
+      cancelRebase();
       break;
 
     case 'dialog': {
@@ -333,6 +346,8 @@ export function clearSelection(): void {
 }
 
 export function selectCommit(hash: string): void {
+  // What was read when the panel was last open may be long out of date.
+  if (hash === UNCOMMITTED && getState().selectedHash !== UNCOMMITTED) setState({ workingTree: null });
   select(hash, [hash]);
   requestDetails(hash);
 }
@@ -579,4 +594,40 @@ export function answerDialog(confirmed: boolean): void {
   if (!dialog) return;
   const { id, values } = dialog;
   post(confirmed ? { type: 'dialogConfirmed', payload: { id, values } } : { type: 'dialogCancelled', payload: { id } });
+}
+
+// ---- Interactive rebase ----
+
+export function updateRebase(change: Partial<RebaseDraft>): void {
+  const { rebase } = getState();
+  if (rebase) setState({ rebase: { ...rebase, ...change } });
+}
+
+export function updateRebaseStep(hash: string, change: Partial<RebaseStep>): void {
+  const steps = getState().rebase?.steps ?? [];
+  updateRebase({ steps: steps.map((s) => (s.hash === hash ? { ...s, ...change } : s)) });
+}
+
+export function moveRebaseStep(from: number, to: number): void {
+  const steps = [...(getState().rebase?.steps ?? [])];
+  steps.splice(to, 0, ...steps.splice(from, 1));
+  updateRebase({ steps });
+}
+
+export function cancelRebase(): void {
+  setState({ rebase: null });
+}
+
+export function startRebase(): void {
+  const { rebase } = getState();
+  if (rebase) post({ type: 'startRebase', payload: rebase });
+}
+
+/** Loaded commits that belong to the checked-out branch. */
+export function isOnCurrentBranch(hashes: string[]): boolean {
+  const { rows, repoState } = getState();
+  const head = repoState?.status.head;
+  if (!head) return false;
+  const ancestors = findAncestors(rows, head);
+  return hashes.every((hash) => ancestors.has(hash));
 }

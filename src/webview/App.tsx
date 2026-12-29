@@ -5,6 +5,7 @@ import { DialogView } from './components/DialogView';
 import { DetailsPanel } from './components/DetailsPanel';
 import { BASE_LANE_WIDTH, GraphCanvas, MAX_GRAPH_WIDTH } from './components/GraphCanvas';
 import { OperationBanner } from './components/OperationBanner';
+import { RebaseEditor } from './components/RebaseEditor';
 import { Sidebar } from './components/Sidebar';
 import { Toolbar } from './components/Toolbar';
 import { revealCommit, setZoom } from './controller';
@@ -22,6 +23,7 @@ const MIN_WIDTH_FOR_SIDE_DETAILS = 760;
 export const App: React.FC = () => {
   const rows = useGraphStore((s) => s.rows);
   const error = useGraphStore((s) => s.error);
+  const isRebasing = useGraphStore((s) => !!s.rebase);
   const isFileHistory = useGraphStore((s) => !!s.fileHistoryPath);
   const searchText = useGraphStore((s) => s.searchText);
   const searchScope = useGraphStore((s) => s.searchScope);
@@ -80,7 +82,7 @@ export const App: React.FC = () => {
       <div className={`main ${location}`}>
         <div className="center">
           {showSidebar && <Sidebar colors={colors} />}
-          <GraphCanvas graph={graph} matches={matches} panX={panX} onPanX={setPanX} />
+          {isRebasing ? <RebaseEditor /> : <GraphCanvas graph={graph} matches={matches} panX={panX} onPanX={setPanX} />}
         </div>
         <DetailsPanel location={location} />
       </div>

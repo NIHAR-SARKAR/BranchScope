@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Operations } from '../operations';
 import { refNameError } from '../operations/runner';
 import { UNCOMMITTED } from '../shared/messages';
-import { FakeHost } from './fakeHost';
+import { FakeHost, MemoryStorage } from './fakeHost';
 import { TestRepo } from './testRepo';
 import { resetPrompts, shown } from './vscodeStub';
 
@@ -16,7 +16,7 @@ describe('operations', () => {
     repo = new TestRepo();
     base = repo.commit('a.txt', 'base\n', 'base');
     host = new FakeHost();
-    operations = new Operations(repo.client, host);
+    operations = new Operations(repo.client, host, new MemoryStorage());
     resetPrompts();
   });
   afterEach(() => repo.dispose());
@@ -110,7 +110,8 @@ describe('operations', () => {
     const topic = repo.commit('a.txt', 'topic\n', 'topic');
     repo.git('checkout', '-q', 'main');
     repo.commit('a.txt', 'main\n', 'main');
-    await operations.handle({ type: 'cherryPick', payload: { hash: topic } });
+    host.answer({});
+    await operations.handle({ type: 'cherryPick', payload: { hashes: [topic] } });
     expect(shown.at(-1)).toContain('cherry-pick stopped with 1 conflicted file.');
     expect(host.opened).toEqual([UNCOMMITTED]);
     expect(host.refreshes).toBe(1);

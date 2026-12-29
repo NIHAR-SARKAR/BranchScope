@@ -136,10 +136,11 @@ export class WorkingTreeOperations {
         return;
       }
     }
-    const isCommitted = await this.runner.run(options.amend ? 'Amending' : 'Committing', async () => {
+    const action = async () => {
       await this.git.stage(files);
       await this.git.commit(options);
-    });
+    };
+    const isCommitted = await (options.amend ? this.runner.runRewrite('Amend the last commit', 'soft', action) : this.runner.run('Committing', action));
     if (!isCommitted) return;
     this.runner.host.onCommitted(options.message);
     if (push) await this.remotes.push();

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { formatCommand, resetArgs } from '../git/commands';
-import type { GitRef, ResetMode } from '../shared/messages';
+import { UNCOMMITTED, type GitRef, type ResetMode } from '../shared/messages';
 import type { BranchOperations } from './branches';
 import { confirm, short, type Runner } from './runner';
 
@@ -31,28 +31,6 @@ export class CommitOperations {
     else await this.runner.run(`Checking out ${short(hash)}`, () => this.git.checkoutDetached(hash));
   }
 
-  async pickOrRevert(kind: 'cherry-pick' | 'revert', hash: string): Promise<void> {
-    const { parents } = await this.git.getCommitDetail(hash);
-    let mainline: number | undefined;
-    if (parents.length > 1) {
-      const choice = await vscode.window.showQuickPick(
-        parents.map((parent, i) => ({
-          label: `Parent ${i + 1}: ${short(parent)}`,
-          description: i === 0 ? 'the branch that was merged into' : undefined,
-          mainline: i + 1,
-        })),
-        { placeHolder: 'This is a merge commit. Which parent should its changes be compared with?' }
-      );
-      if (!choice) return;
-      mainline = choice.mainline;
-    }
-    if (kind === 'revert') {
-      await this.runner.run(`Reverting ${short(hash)}`, () => this.git.revert(hash, mainline));
-    } else {
-      await this.runner.run(`Cherry-picking ${short(hash)}`, () => this.git.cherryPick(hash, mainline));
-    }
-  }
-
   async reset(hash: string): Promise<void> {
     const [current, status] = await Promise.all([this.runner.currentName(), this.git.getStatus()]);
     const values = await this.runner.host.ask({
@@ -81,14 +59,9 @@ export class CommitOperations {
               : 'Your files will be changed to match that commit.',
       }),
     });
-    if (values) await this.runner.run(`Resetting to ${short(hash)}`, () => this.git.reset(hash, values.mode as ResetMode));
-  }
-
-  async drop(hash: string): Promise<void> {
-    const detail = `Its changes are removed from ${await this.runner.currentName()}, and all later commits are rewritten.`;
-    if (await confirm(`Drop commit ${short(hash)}?`, detail, 'Drop Commit')) {
-      await this.runner.run(`Dropping ${short(hash)}`, () => this.git.dropCommit(hash));
-    }
+    if (!values) return;
+    const mode = values.mode as ResetMode;
+    await this.runner.runRewrite(`Reset to ${short(hash)}`, mode === 'hard' ? 'keep' : mode, () => this.git.reset(hash, mode));
   }
 
   /** Ends a merge, rebase, cherry-pick or revert that has stopped. */
@@ -104,6 +77,14 @@ export class CommitOperations {
     ) {
       return;
     }
-    await this.runner.run(`${operation}: ${action}`, () => this.git.finishOperation(operation, action));
+    if (operation === 'rebase' && action === 'continue') {
+      const { unstaged } = await this.git.getWorkingTree();
+      if (unstaged.some((f) => f.status !== 'U')) {
+        void vscode.window.showWarningMessage('BranchScope: Stage or discard your changes first. Only staged changes become part of the commit.');
+        this.runner.host.open(UNCOMMITTED);
+        return;
+      }
+    }
+    await this.runner.run(`${operation}: ${action}`, () => this.runner.watchRewrite(() => this.git.finishOperation(operation, action)));
   }
 }

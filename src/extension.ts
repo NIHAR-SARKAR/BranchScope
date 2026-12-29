@@ -135,6 +135,7 @@ export function activate(context: vscode.ExtensionContext): void {
     command('branchscope.pull', withOperations((o) => o.remotes.pull())),
     command('branchscope.push', withOperations((o) => o.remotes.push())),
     command('branchscope.stash', withOperations((o) => o.tagsAndStashes.stashChanges())),
+    command('branchscope.undo', withOperations((o) => o.history.undo())),
     command('branchscope.manageRemotes', withOperations((o) => o.remotes.manage())),
     command('branchscope.resumeReview', resumeReview),
     command('branchscope.endAllReviews', async () => {

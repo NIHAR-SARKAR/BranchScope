@@ -33,6 +33,8 @@ const MIN_GRAPH_WIDTH = 60;
 const OVERSCAN_ROWS = 10;
 const LOAD_AHEAD_ROWS = 100;
 const HOVER_DELAY_MS = 400;
+/** Columns that would leave less than this are not shown. */
+const MIN_MESSAGE_WIDTH = 260;
 
 function kindOf(row: GitCommit | undefined): RowKind {
   if (row?.hash === UNCOMMITTED) return 'uncommitted';
@@ -73,9 +75,15 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
 
   // In a narrow panel, give up the other columns before the commit messages.
   const messageWidth = viewportWidth - graphWidth;
-  const showDate = columns.date.visible && messageWidth >= 360;
-  const showAuthor = columns.author.visible && messageWidth >= 620;
-  const showHash = columns.hash.visible && messageWidth >= 480;
+  let rest = messageWidth;
+  const fits = ({ visible, width }: { visible: boolean; width: number }) => {
+    if (!visible || rest - width < MIN_MESSAGE_WIDTH) return false;
+    rest -= width;
+    return true;
+  };
+  const showDate = fits(columns.date);
+  const showHash = fits(columns.hash);
+  const showAuthor = fits(columns.author);
   const gridTemplateColumns = [
     `${graphWidth}px`,
     'minmax(0, 1fr)',

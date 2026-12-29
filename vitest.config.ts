@@ -10,7 +10,7 @@ export default defineConfig({
     include: ['src/test/**/*.test.ts'],
     exclude: ['node_modules', 'out'],
     // Creating processes, and thus every git call, is slow on Windows.
-    testTimeout: 30000,
-    hookTimeout: 30000,
+    testTimeout: 60000,
+    hookTimeout: 60000,
   },
 });

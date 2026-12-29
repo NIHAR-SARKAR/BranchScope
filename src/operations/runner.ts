@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 import type { GitClient } from '../git/gitClient';
 import { GitError } from '../git/run';
-import { UNCOMMITTED, type DialogSpec, type DialogState, type DialogValues, type GitRef } from '../shared/messages';
+import { UNCOMMITTED, type DialogSpec, type DialogState, type DialogValues, type GitRef, type RebasePlan } from '../shared/messages';
+import type { UndoHistory, UndoMode } from '../undo';
 
 /** A form together with the rules that turn its values into a command, an error or a warning. */
 export interface Dialog extends DialogSpec {
@@ -19,6 +20,10 @@ export interface Host {
   ask(dialog: Dialog): Promise<DialogValues | undefined>;
   /** Selects a commit, or the uncommitted changes. */
   open(hash: string): void;
+  /** Shows the editor for an interactive rebase. */
+  openRebase(plan: RebasePlan): void;
+  /** The editor is no longer needed. */
+  onRebaseStarted(): void;
 }
 
 export const short = (hash: string) => hash.slice(0, 7);
@@ -52,7 +57,8 @@ export class Runner {
 
   constructor(
     readonly git: GitClient,
-    readonly host: Host
+    readonly host: Host,
+    readonly undo: UndoHistory
   ) {}
 
   /** Asks for a single branch, tag or remote name. */
@@ -102,6 +108,41 @@ export class Runner {
     }
   }
 
+  /** Runs an action that changes the history of a branch, and makes it possible to undo it. */
+  runRewrite(title: string, mode: UndoMode, action: (undo: UndoHistory) => Promise<void>): Promise<boolean> {
+    return this.run(title, () =>
+      this.watchRewrite(async () => {
+        await this.undo.begin(title, mode);
+        await action(this.undo);
+      })
+    );
+  }
+
+  /** Runs an action that starts, or goes on with, rewriting history, and tidies up if that is finished afterwards. */
+  async watchRewrite(action: () => Promise<void>): Promise<void> {
+    const stashes = (await this.git.getStashes()).length;
+    try {
+      await this.undo.track(action);
+    } finally {
+      await this.git.cleanUpRebase();
+      // Git keeps changes it had set aside in a stash when it cannot restore them.
+      if (!(await this.git.getOperation()) && (await this.git.getStashes()).length > stashes) {
+        void vscode.window.showWarningMessage(
+          'BranchScope: Your uncommitted changes conflict with the new history. They are safe in the newest stash.'
+        );
+      }
+    }
+  }
+
+  /** Resolves once all short actions requested so far, and while waiting, have ended. */
+  async whenQuickActionsEnd(): Promise<void> {
+    let last;
+    while (last !== this.quickActions) {
+      last = this.quickActions;
+      await last;
+    }
+  }
+
   /** Runs a short action on uncommitted files, such as staging. These queue up instead of being refused. */
   runQuick(action: () => Promise<void>): Promise<void> {
     this.quickActions = this.quickActions
@@ -114,6 +155,10 @@ export class Runner {
   private async reportFailure(err: Error): Promise<void> {
     const { operation, conflicts } = await this.git.getStatus().catch(() => ({ operation: undefined, conflicts: 0 }));
     const isConflict = conflicts > 0 && err instanceof GitError && /conflict|could not apply/i.test(err.output);
+    if (operation && conflicts === 0 && err instanceof GitError && /is now empty/.test(err.output)) {
+      void vscode.window.showWarningMessage(`BranchScope: The ${operation} stopped because the changes of a commit are already here. Choose Skip to leave it out.`);
+      return;
+    }
     if (!isConflict) {
       void vscode.window.showErrorMessage(`BranchScope: ${err.message}`);
       return;

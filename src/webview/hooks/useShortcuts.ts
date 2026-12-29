@@ -17,9 +17,9 @@ export function useShortcuts(focusSearch: () => void): void {
 }
 
 function handleKey(e: KeyboardEvent, focusSearch: () => void): boolean {
-  const { selectedHash, comparison, tag, repoState, selection, dialog } = useGraphStore.getState();
-  // An open dialog handles its own keys.
-  if (dialog) return false;
+  const { selectedHash, comparison, tag, repoState, selection, dialog, rebase } = useGraphStore.getState();
+  // These handle their own keys.
+  if (dialog || rebase) return false;
   const ctrl = e.ctrlKey || e.metaKey;
   const { target } = e;
   const isWriting = target instanceof HTMLTextAreaElement;

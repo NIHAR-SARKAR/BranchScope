@@ -1,53 +1,45 @@
 import type { GitOperation, GitRef, GitStash, ResetMode } from '../shared/messages';
 import {
   branchArgs,
+  cherryPickArgs,
   fetchArgs,
   mergeArgs,
   pullArgs,
   pushArgs,
+  rebaseArgs,
   resetArgs,
+  revertArgs,
   stashArgs,
   tagArgs,
   type FetchOptions,
   type MergeOptions,
+  type PickOptions,
+  type PlainRebaseOptions,
   type PullOptions,
   type PushTarget,
   type StashOptions,
 } from './commands';
-import { GitWorkingTree } from './gitWorkingTree';
-import { DETAIL_FORMAT, parseCommitHeader } from './parser';
+import { GitHistory } from './gitHistory';
 import { GitError, safeName } from './run';
 
-export class GitClient extends GitWorkingTree {
+export class GitClient extends GitHistory {
   // ---- Commits ----
 
   async checkoutDetached(hash: string): Promise<void> {
     await this.exec(['checkout', '--detach', hash, '--']);
   }
 
-  async cherryPick(hash: string, mainline?: number): Promise<void> {
-    await this.exec(['cherry-pick', ...(mainline ? ['-m', String(mainline)] : []), hash]);
+  /** Applies commits in the given order. */
+  async cherryPick(hashes: string[], options?: PickOptions): Promise<void> {
+    await this.exec(cherryPickArgs(hashes, options));
   }
 
-  async revert(hash: string, mainline?: number): Promise<void> {
-    await this.exec(['revert', '--no-edit', ...(mainline ? ['-m', String(mainline)] : []), hash]);
+  async revert(hashes: string[], options?: PickOptions): Promise<void> {
+    await this.exec(revertArgs(hashes, options));
   }
 
   async reset(hash: string, mode: ResetMode): Promise<void> {
     await this.exec(resetArgs(hash, mode));
-  }
-
-  /** Removes a commit from the current branch by replaying the ones after it. */
-  async dropCommit(hash: string): Promise<void> {
-    if (!(await this.isAncestorOfHead(hash))) {
-      throw new GitError('Only commits on the checked-out branch can be dropped.', '');
-    }
-    const { parents } = parseCommitHeader(await this.exec(['log', '-1', '-z', '--no-show-signature', `--format=${DETAIL_FORMAT}`, hash, '--']));
-    if (parents.length !== 1) throw new GitError('The first commit and merge commits cannot be dropped.', '');
-    if ((await this.exec(['rev-list', '--merges', '--max-count=1', `${hash}..HEAD`])).trim()) {
-      throw new GitError('This commit cannot be dropped because there are merges after it.', '');
-    }
-    await this.exec(['rebase', '--onto', parents[0], hash]);
   }
 
   // ---- Branches ----
@@ -78,8 +70,8 @@ export class GitClient extends GitWorkingTree {
   }
 
   /** Rebases the current branch, or checks out and rebases another one. */
-  async rebase(ref: string, branch?: string): Promise<void> {
-    await this.exec(['rebase', safeName(ref), ...(branch ? [safeName(branch)] : [])]);
+  async rebase(ref: string, options?: PlainRebaseOptions): Promise<void> {
+    await this.exec(rebaseArgs(ref, options));
   }
 
   async finishOperation(operation: GitOperation, action: 'continue' | 'skip' | 'abort'): Promise<void> {

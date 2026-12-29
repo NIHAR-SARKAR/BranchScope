@@ -6,7 +6,9 @@ import { useGraphStore } from '../store/graphStore';
 import { formatFullDate } from '../utils/dateFormatter';
 import { Avatar } from './Avatar';
 import { CommitPanel } from './CommitPanel';
+import { showMenu } from './ContextMenu';
 import { FileList } from './FileList';
+import { selectionMenu } from './menus';
 import { Resizer } from './Resizer';
 import { useRichText } from './RichText';
 
@@ -114,8 +116,8 @@ const SelectionView: React.FC = () => {
         <button className="button primary" onClick={() => compareCommits(rows[rows.length - 1].hash, rows[0].hash)}>
           Compare Oldest with Newest
         </button>
-        <button className="button" onClick={() => post({ type: 'copyText', payload: { text: rows.map((r) => r.hash).join('\n') } })}>
-          Copy Hashes
+        <button className="button" onClick={(e) => showMenu(e, selectionMenu())}>
+          More Actions…
         </button>
       </div>
       {rows.map((row) => (

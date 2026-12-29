@@ -109,14 +109,6 @@ export class BranchOperations {
     if (isPending && (await this.git.getStatus()).changes > 0) this.runner.host.open(UNCOMMITTED);
   }
 
-  async rebase(ref: GitRef): Promise<void> {
-    const name = nameOf(ref);
-    const current = await this.runner.currentName();
-    if (await confirm(`Rebase ${current} onto "${name}"?`, 'This rewrites the commits that are not on the target branch.', 'Rebase')) {
-      await this.runner.run(`Rebasing onto ${name}`, () => this.git.rebase(ref.fullName));
-    }
-  }
-
   /** Offers what makes sense after dragging one branch onto another. */
   async combine(source: GitRef, target: GitRef): Promise<void> {
     const [from, to] = [nameOf(source), nameOf(target)];
@@ -134,7 +126,7 @@ export class BranchOperations {
     const choice = await vscode.window.showQuickPick(choices, { placeHolder: `${from} → ${to}` });
     if (!choice) return;
     if (choice.action === 'rebase') {
-      await this.runner.run(choice.label, () => this.git.rebase(target.fullName, source.name));
+      await this.runner.runRewrite(choice.label, 'keep', () => this.git.rebase(target.fullName, { branch: source.name }));
       return;
     }
     await this.runner.run(choice.label, async () => {

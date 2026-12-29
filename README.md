@@ -5,8 +5,16 @@
 > An independent, open-source alternative for people who miss an actively maintained Git graph.
 
 <p align="center">
-  <img src="./media/branchscope-icon.png" width="80" alt="BranchScope logo">
+  <img src="https://nihar-sarkar.gallery.vsassets.io/_apis/public/gallery/publisher/NIHAR-SARKAR/extension/branchscope/latest/assetbyname/Microsoft.VisualStudio.Services.Icons.Default" width="80" alt="BranchScope logo">
 </p>
+
+---
+
+## 🎬 See It in Action
+
+[![BranchScope in action: browsing, searching, committing, interactive rebase, undo, combining commits, and resolving a conflict](./media/demo.webp)](https://github.com/NIHAR-SARKAR/BranchScope/blob/main/media/demo.mp4)
+
+*Recorded in VS Code with version 0.6 on a copy of [recharts](https://github.com/recharts/recharts), a project with over 5,600 commits. Waiting times are shortened. Click the picture for the sharper video.*
 
 ---
 
@@ -35,13 +43,19 @@
 - Conflicts show **branch names** instead of "ours" and "theirs", with one click to keep a side or open the merge editor
 - Recent messages at hand, and unfinished ones are kept
 
+### 🕰️ Edit History
+- **Interactive rebase** in a clear editor: reword, squash, fixup, edit, drop, and drag commits into order
+- Combine neighbouring commits, reword any commit, or add staged changes to an older one
+- **Undo** a reset, drop, amend, or rebase with one click, keeping your uncommitted changes
+- Warns before commits that are already pushed are rewritten
+
 ### 🔍 Search & Filter
 - Search loaded commits by **message, author, hash, or changed file**
 - Sidebar with branches, tags, and stashes; hide branches or define your own filters such as `feature/*`
 - History of a single file, including renames
 
 ### ⚡ Git Operations
-- **Commits:** checkout, create branch, add tag, merge, cherry-pick, revert, reset, drop
+- **Commits:** checkout, create branch, add tag, merge, cherry-pick and revert (also several), reword, combine, reset, drop
 - **Branches:** checkout, merge, rebase, rename, delete (also on the remote), push, pull, create pull request
 - **Tags:** view, push, delete (also on the remote)
 - **Stashes:** create, apply, pop, drop, turn into a branch
@@ -116,7 +130,9 @@ npm run build
 | `↑` / `↓` | Commit above / below |
 | `Ctrl/Cmd+↑` / `↓` | Child / parent on the same branch; add `Shift` for the other branch of a merge |
 | `Ctrl/Cmd+Enter` | Commit, while writing the message; confirm a dialog |
-| `Esc` | Close the details or a dialog |
+| `P` `R` `S` `F` `E` `D` | Pick, reword, squash, fixup, edit, or drop the focused commit while preparing a rebase |
+| `Alt+↑` / `↓` | Move the focused commit while preparing a rebase |
+| `Esc` | Close the details, a dialog, or the rebase editor |
 
 ---
 
@@ -206,7 +222,6 @@ Found a bug or have a feature request? [Open an issue](https://github.com/NIHAR-
 ## 📋 Roadmap
 
 - [ ] Search by date range
-- [ ] Interactive rebase
 - [ ] Merge conflict preview
 - [ ] Export graph as PNG/SVG
 

@@ -45,7 +45,13 @@ export class TestRepo {
     this.write(file, content);
     this.git('add', '-A');
     this.git('commit', '-q', ...message.flatMap((m) => ['-m', m]));
-    return this.git('rev-parse', 'HEAD');
+    return this.readHead();
+  }
+
+  /** Reads the current commit without starting a process. */
+  private readHead(): string {
+    const head = this.read('.git/HEAD').trim();
+    return head.startsWith('ref: ') ? this.read(`.git/${head.slice(5)}`).trim() : head;
   }
 
   async messages(query: LogQuery = ALL): Promise<string[]> {

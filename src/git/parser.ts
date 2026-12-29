@@ -8,6 +8,7 @@ import type {
   GitCommitDetail,
   GitRef,
   GitStash,
+  RebaseCommit,
   TagDetail,
 } from '../shared/messages';
 
@@ -24,6 +25,9 @@ export const DETAIL_FORMAT = '%H%x00%P%x00%cn%x00%ce%x00%cI%x00%G?%x00%b';
 
 export const STASH_FORMAT = '%H%x00%P%x00%gs%x00%aI';
 const STASH_FIELDS = 4;
+
+export const REBASE_FORMAT = '%H%x00%h%x00%an%x00%aI%x00%B';
+const REBASE_FIELDS = 5;
 
 export const TAG_FORMAT = '%(objecttype)%00%(taggername)%00%(taggeremail)%00%(taggerdate:iso-strict)%00%(contents)';
 
@@ -58,6 +62,16 @@ export function parseGitLog(output: string, refs: Map<string, GitRef[]>): GitCom
     date,
     commitDate,
     refs: refs.get(hash) ?? [],
+  }));
+}
+
+export function parseRebaseCommits(output: string): Omit<RebaseCommit, 'branches'>[] {
+  return records(output, REBASE_FIELDS).map(([hash, shortHash, author, date, message]) => ({
+    hash,
+    shortHash,
+    author,
+    date,
+    message: message.trim(),
   }));
 }
 
@@ -200,8 +214,9 @@ function parseNumstat(output: string): Map<string, { insertions: number; deletio
 const CONFLICT_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
 
 /** Counts entries in `git status --porcelain -z` output. */
-export function parseStatus(output: string): { changes: number; conflicts: number } {
+export function parseStatus(output: string): { changes: number; staged: number; conflicts: number } {
   let changes = 0;
+  let staged = 0;
   let conflicts = 0;
   const fields = output.split('\0');
   for (let i = 0; i < fields.length; i++) {
@@ -209,10 +224,11 @@ export function parseStatus(output: string): { changes: number; conflicts: numbe
     const code = fields[i].slice(0, 2);
     changes++;
     if (CONFLICT_CODES.has(code)) conflicts++;
+    else if (!/[ ?!]/.test(code[0])) staged++;
     // Renames and copies are followed by the original path.
     if (/[RC]/.test(code)) i++;
   }
-  return { changes, conflicts };
+  return { changes, staged, conflicts };
 }
 
 /** Reads `git ls-files --unmerged -z`: one entry per version (1 base, 2 ours, 3 theirs) of each conflicted file. */
