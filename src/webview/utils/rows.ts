@@ -5,7 +5,8 @@ interface RowSource {
   commits: GitCommit[];
   stashes: GitStash[];
   status?: RepoStatus;
-  isFileHistory: boolean;
+  /** Only some commits are shown, so nothing else belongs between them. */
+  isLimited: boolean;
   showStashes: boolean;
   showUncommitted: boolean;
 }
@@ -13,7 +14,7 @@ interface RowSource {
 /** Lists what the graph shows: commits, stashes above their base, and uncommitted changes on top. */
 export function buildRows(source: RowSource): GitCommit[] {
   const { commits, status } = source;
-  if (source.isFileHistory) return commits;
+  if (source.isLimited) return commits;
 
   const stashesByBase = new Map<string, GitStash[]>();
   if (source.showStashes) {

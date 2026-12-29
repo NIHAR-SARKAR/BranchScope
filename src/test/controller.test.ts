@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UNCOMMITTED, type ChangedFile, type GitCommit, type GraphSettings, type RepoState, type WebToExtMessage, type WorkingTree } from '../shared/messages';
 import * as controller from '../webview/controller';
 import { initialState, useGraphStore } from '../webview/store/graphStore';
@@ -15,7 +15,7 @@ describe('webview controller', () => {
   const state = () => useGraphStore.getState();
   const requests = () => sent.flatMap((m) => (m.type === 'requestCommits' ? [m.payload] : []));
   const answer = (commits: GitCommit[], hasMore: boolean, request = requests().at(-1)!) =>
-    controller.handleMessage({ type: 'commits', payload: { requestId: request.requestId, offset: request.offset, commits, hasMore } });
+    controller.handleMessage({ type: 'commits', payload: { requestId: request.requestId, offset: request.offset, commits, hasMore, next: request.offset + commits.length } });
 
   beforeEach(() => {
     sent = [];
@@ -82,7 +82,7 @@ describe('webview controller', () => {
     answer(range(0, 3), false);
     controller.selectCommit('h1');
     controller.selectCommit('h2');
-    const detail = { hash: 'h1', parents: [], body: '', committer: '', committerEmail: '', commitDate: '', signature: 'N', stats: { files: 0, insertions: 0, deletions: 0 }, changedFiles: [] };
+    const detail = { hash: 'h1', parents: [], message: '', author: '', email: '', date: '', body: '', committer: '', committerEmail: '', commitDate: '', signature: 'N', stats: { files: 0, insertions: 0, deletions: 0 }, changedFiles: [] };
     controller.handleMessage({ type: 'commitDetails', payload: detail });
     expect(state().detail).toBeNull();
   });
@@ -316,6 +316,152 @@ describe('webview controller', () => {
     controller.handleMessage({ type: 'repoState', payload: { ...repoState({ head: 'h1' }), stashes: [] } });
     expect(controller.isOnCurrentBranch(['h1', 'h3'])).toBe(true);
     expect(controller.isOnCurrentBranch(['h0', 'h3'])).toBe(false);
+  });
+
+  describe('searching and filtering', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      answer(range(0, 100), true);
+    });
+    afterEach(() => void vi.useRealTimers());
+
+    it('only asks git when the whole history or code is searched', () => {
+      controller.updateSearch({ searchText: 'm1' });
+      vi.runAllTimers();
+      expect(requests()).toHaveLength(1);
+      controller.updateSearch({ searchAll: true });
+      vi.runAllTimers();
+      expect(requests()).toHaveLength(2);
+      expect(requests()[1].query.filter).toMatchObject({ search: { text: 'm1', scope: 'all', isRegex: false } });
+      controller.updateSearch({ searchAll: false });
+      vi.runAllTimers();
+      expect(requests()[2].query.filter).toBeUndefined();
+      controller.updateSearch({ searchScope: 'code' });
+      vi.runAllTimers();
+      expect(requests()[3].query.filter).toMatchObject({ search: { scope: 'code' } });
+    });
+
+    it('still searches after quick changes, and says when the list is outdated', () => {
+      controller.updateSearch({ searchAll: true, searchText: 'x' });
+      controller.updateSearch({ searchText: 'xy' });
+      controller.updateSearch({ searchText: 'xy ' });
+      expect(state().isOutdated).toBe(true);
+      vi.runAllTimers();
+      expect(requests()).toHaveLength(2);
+      expect(requests()[1].query.filter?.search?.text).toBe('xy');
+      answer([], false);
+      expect(state().isOutdated).toBe(false);
+    });
+
+    it('goes on by itself until something is found, and continues where the search stopped', () => {
+      controller.updateSearch({ searchAll: true, searchText: 'x' });
+      vi.runAllTimers();
+      const page = (commits: GitCommit[], next: number) =>
+        controller.handleMessage({ type: 'commits', payload: { requestId: requests().at(-1)!.requestId, offset: requests().at(-1)!.offset, commits, hasMore: true, next } });
+      page([], 5000);
+      expect(requests().at(-1)!.offset).toBe(5000);
+      page([commit(7)], 10000);
+      expect(requests().at(-1)!.offset).toBe(5000);
+      expect(state()).toMatchObject({ limit: 'list', rows: [{ hash: 'h7' }] });
+    });
+
+    it('does not search with an unfinished regular expression', () => {
+      controller.updateSearch({ searchAll: true, searchRegex: true, searchText: '(a' });
+      vi.runAllTimers();
+      expect(controller.getSearchError()).toBeDefined();
+      expect(requests()).toHaveLength(1);
+      controller.updateSearch({ searchText: '(a)' });
+      vi.runAllTimers();
+      expect(requests()).toHaveLength(2);
+    });
+
+    it('finds the selected commit again when a filter is removed', () => {
+      controller.updateFilter({ author: 'A' });
+      vi.runAllTimers();
+      answer([commit(150)], false);
+      controller.selectCommit('h150');
+      controller.clearFilter();
+      vi.runAllTimers();
+      answer(range(0, 100), true);
+      expect(state().selectedHash).toBe('h150');
+      answer(range(100, 200), true);
+      expect(state().scrollTarget).toEqual({ hash: 'h150' });
+    });
+
+    it('leaves a list that does not contain the commit to show', () => {
+      controller.updateFilter({ noMerges: true }, true);
+      vi.runAllTimers();
+      answer([commit(5)], false);
+      controller.revealCommit('h9');
+      expect(state().filter.noMerges).toBe(true);
+      controller.handleMessage({ type: 'open', payload: { to: 'h9' } });
+      expect(requests().at(-1)!.query.filter).toBeUndefined();
+      answer(range(0, 100), true);
+      expect(state()).toMatchObject({ limit: null, scrollTarget: { hash: 'h9' } });
+    });
+
+    it('keeps a lost commit open without looking for it', () => {
+      controller.handleMessage({ type: 'open', payload: { to: 'gone', isLost: true } });
+      expect(requests()).toHaveLength(1);
+      controller.refresh();
+      answer(range(0, 100), true);
+      expect(state().selectedHash).toBe('gone');
+    });
+  });
+
+  it('goes back and forth between visited commits', () => {
+    answer(range(0, 9), false);
+    controller.selectCommit('h1');
+    controller.selectCommit('h5');
+    controller.selectAdjacent(1);
+    controller.selectAdjacent(1);
+    controller.goToVisited(-1);
+    expect(state().selectedHash).toBe('h1');
+    controller.goToVisited(-1);
+    expect(state().selectedHash).toBe('h1');
+    controller.goToVisited(1);
+    expect(state().selectedHash).toBe('h7');
+    controller.clearSelection();
+    controller.goToVisited(-1);
+    expect(state().selectedHash).toBe('h7');
+    controller.goToVisited(-1);
+    controller.selectCommit('h3');
+    controller.goToVisited(1);
+    expect(state().selectedHash).toBe('h3');
+  });
+
+  it('collapses plain commits, and shows them again when one is needed', () => {
+    answer(range(0, 9), false);
+    controller.handleMessage({ type: 'repoState', payload: { ...repoState({ changes: 0 }), stashes: [] } });
+    const shown = () => state().shown.rows.map((r) => r.hash);
+    controller.setCollapse(true);
+    expect(shown()).toEqual(['h0', 'run:h1']);
+    expect(state().rows).toHaveLength(9);
+    controller.updateSearch({ searchText: 'm4' });
+    expect(shown()).toHaveLength(9);
+    controller.updateSearch({ searchText: '' });
+    expect(shown()).toHaveLength(2);
+    controller.revealCommit('h4');
+    expect(shown()).toEqual(['h0', 'run:h1', 'h4', 'run:h5']);
+    expect(state().scrollTarget).toEqual({ hash: 'h4' });
+    controller.expandRun(state().shown.rows[1]);
+    expect(shown()).toEqual(['h0', 'h1', 'h2', 'h3', 'h4', 'run:h5']);
+    // Collapsing again keeps only the selected commit.
+    controller.setCollapse(true);
+    expect(shown()).toEqual(['h0', 'run:h1', 'h4', 'run:h5']);
+    controller.setCollapse(false);
+    expect(shown()).toHaveLength(9);
+  });
+
+  it('ignores the files of a commit that is no longer open', () => {
+    answer(range(0, 3), false);
+    controller.openFiles('h1');
+    controller.selectCommit('h2');
+    controller.handleMessage({ type: 'files', payload: { hash: 'h1', paths: ['a'], submodules: [] } });
+    expect(state().browse).toBeNull();
+    controller.openFiles('h2');
+    controller.handleMessage({ type: 'files', payload: { hash: 'h2', paths: ['a'], submodules: [] } });
+    expect(state().browse).toEqual({ hash: 'h2', files: { paths: ['a'], submodules: [] } });
   });
 
   it('toggles remote branches', () => {

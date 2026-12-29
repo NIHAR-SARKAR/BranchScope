@@ -26,6 +26,7 @@ export const trash = { available: true, received: [] as string[] };
 export const workspace = {
   getConfiguration: () => ({ get: (_name: string, fallback: unknown) => fallback }),
   fs: {
+    writeFile: async ({ fsPath }: { fsPath: string }, content: Uint8Array) => fs.writeFileSync(fsPath, content),
     delete: async ({ fsPath }: { fsPath: string }, { useTrash }: { useTrash: boolean }) => {
       if (useTrash && !trash.available) throw new Error('No recycle bin.');
       if (useTrash) trash.received.push(fsPath);
@@ -42,6 +43,13 @@ export const window = {
   },
   showWarningMessage: async (message: string, options?: { modal?: boolean }) =>
     options?.modal ? answer(message) : void shown.push(message),
+  /** Answered with paths, several separated by line breaks. */
+  showSaveDialog: async (options: { title: string }) => {
+    const fsPath = answer(options.title);
+    return fsPath && { fsPath };
+  },
+  showOpenDialog: async (options: { title: string }) => answer(options.title)?.split('\n').map((fsPath) => ({ fsPath })),
+  setStatusBarMessage: (message: string) => void shown.push(message),
   showErrorMessage: async (message: string) => void shown.push(message),
   showInformationMessage: async (message: string) => void shown.push(message),
   withProgress: (_options: unknown, task: (progress: unknown, token: unknown) => Promise<void>) =>

@@ -45,6 +45,17 @@ export async function findRoot(directory: string): Promise<string | undefined> {
   }
 }
 
+/** The path of a file inside its repository. */
+export async function locateFile(fsPath: string): Promise<string> {
+  // Ask git: comparing paths fails for symbolic links and mapped drives.
+  return (await locateFolder(path.dirname(fsPath))) + path.basename(fsPath);
+}
+
+/** The path of a folder inside its repository, ending with a slash; empty at the top. */
+export async function locateFolder(directory: string): Promise<string> {
+  return (await new GitClient(directory).exec(['rev-parse', '--show-prefix'])).replace(/\r?\n$/, '');
+}
+
 /** Undefined when the built-in Git extension is disabled. */
 export async function getGitApi(): Promise<GitApi | undefined> {
   try {

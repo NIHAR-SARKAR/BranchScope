@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { GitClient } from '../git/gitClient';
 import { GitError } from '../git/run';
-import { UNCOMMITTED, type DialogSpec, type DialogState, type DialogValues, type GitRef, type RebasePlan } from '../shared/messages';
+import { operationNames, UNCOMMITTED, type DialogSpec, type DialogState, type DialogValues, type GitRef, type RebasePlan } from '../shared/messages';
 import type { UndoHistory, UndoMode } from '../undo';
 
 /** A form together with the rules that turn its values into a command, an error or a warning. */
@@ -18,8 +18,8 @@ export interface Host {
   onCommitted(message: string): void;
   /** Resolves to undefined when the dialog is cancelled. */
   ask(dialog: Dialog): Promise<DialogValues | undefined>;
-  /** Selects a commit, or the uncommitted changes. */
-  open(hash: string): void;
+  /** Selects a commit, or the uncommitted changes. The graph does not contain lost commits. */
+  open(hash: string, isLost?: boolean): void;
   /** Shows the editor for an interactive rebase. */
   openRebase(plan: RebasePlan): void;
   /** The editor is no longer needed. */
@@ -156,7 +156,7 @@ export class Runner {
     const { operation, conflicts } = await this.git.getStatus().catch(() => ({ operation: undefined, conflicts: 0 }));
     const isConflict = conflicts > 0 && err instanceof GitError && /conflict|could not apply/i.test(err.output);
     if (operation && conflicts === 0 && err instanceof GitError && /is now empty/.test(err.output)) {
-      void vscode.window.showWarningMessage(`BranchScope: The ${operation} stopped because the changes of a commit are already here. Choose Skip to leave it out.`);
+      void vscode.window.showWarningMessage(`BranchScope: The ${operationNames[operation]} stopped because the changes of a commit are already here. Choose Skip to leave it out.`);
       return;
     }
     if (!isConflict) {
@@ -166,7 +166,7 @@ export class Runner {
     const files = `${conflicts} conflicted file${conflicts === 1 ? '' : 's'}`;
     void vscode.window.showWarningMessage(
       operation
-        ? `BranchScope: The ${operation} stopped with ${files}. Resolve them in the graph, then choose ${operation === 'merge' ? 'Commit' : 'Continue'}.`
+        ? `BranchScope: The ${operationNames[operation]} stopped with ${files}. Resolve them in the graph, then choose ${operation === 'merge' ? 'Commit' : 'Continue'}.`
         : `BranchScope: The changes were applied with ${files}. Resolve them in the graph.`
     );
     this.host.open(UNCOMMITTED);

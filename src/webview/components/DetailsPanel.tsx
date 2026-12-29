@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { UNCOMMITTED } from '../../shared/messages';
-import { clearSelection, compareCommits, getSelectedRows, post, revealCommit, updateUi } from '../controller';
+import { UNCOMMITTED, type GitCommit, type GitCommitDetail } from '../../shared/messages';
+import { clearSelection, compareCommits, getSelectedRows, openFiles, post, revealCommit, showInGraph, updateUi } from '../controller';
 import { IconButton } from '../icons';
 import { useGraphStore } from '../store/graphStore';
 import { formatFullDate } from '../utils/dateFormatter';
@@ -8,6 +8,7 @@ import { Avatar } from './Avatar';
 import { CommitPanel } from './CommitPanel';
 import { showMenu } from './ContextMenu';
 import { FileList } from './FileList';
+import { FilesView } from './FilesView';
 import { selectionMenu } from './menus';
 import { Resizer } from './Resizer';
 import { useRichText } from './RichText';
@@ -28,6 +29,7 @@ export const DetailsPanel: React.FC<{ location: 'right' | 'bottom' }> = ({ locat
   const comparison = useGraphStore((s) => s.comparison);
   const tag = useGraphStore((s) => s.tag);
   const isUncommitted = useGraphStore((s) => s.selectedHash === UNCOMMITTED);
+  const isBrowsing = useGraphStore((s) => !!s.browse);
   const selectedCount = useGraphStore((s) => s.selection.length);
   const width = useGraphStore((s) => s.ui.detailsWidth);
   const height = useGraphStore((s) => s.ui.detailsHeight);
@@ -40,6 +42,8 @@ export const DetailsPanel: React.FC<{ location: 'right' | 'bottom' }> = ({ locat
       ? ['Comparison', <ComparisonView />]
       : selectedCount > 1
         ? ['Selection', <SelectionView />]
+        : isBrowsing
+          ? ['Files', <FilesView />]
         : isUncommitted
           ? ['Uncommitted Changes', <CommitPanel />]
           : ['Details', <Commit />];
@@ -97,7 +101,7 @@ const ComparisonView: React.FC = () => {
       <h2>
         <CommitLink hash={from} /> → <CommitLink hash={to} />
       </h2>
-      <FileList key={`${from}..${to}`} from={from} to={to} stats={stats} files={files} />
+      <FileList key={`${from}..${to}`} from={from} patchFrom={from} to={to} stats={stats} files={files} />
     </>
   );
 };
@@ -142,9 +146,14 @@ const Person: React.FC<{ name: string; email: string; date: string }> = ({ name,
   </div>
 );
 
+const toRow = (detail: GitCommitDetail): GitCommit => ({ ...detail, shortHash: detail.hash.slice(0, 7), refs: [] });
+
 const Commit: React.FC = () => {
-  const row = useGraphStore((s) => s.rows.find((r) => r.hash === s.selectedHash));
+  const shownRow = useGraphStore((s) => s.rows.find((r) => r.hash === s.selectedHash));
   const detail = useGraphStore((s) => s.detail);
+  const isInGraph = useGraphStore((s) => !!shownRow && !s.reflog && !s.fileHistoryPath && !s.limit);
+  // Commits opened from a list or the reflog are not always in the graph.
+  const row = shownRow ?? (detail && toRow(detail));
   const renderText = useRichText();
   if (!row) return <div className="muted">Loading…</div>;
 
@@ -186,6 +195,19 @@ const Commit: React.FC = () => {
         )}
       </div>
 
+      {isCommit && (
+        <div className="actions">
+          <button className="button" onClick={() => openFiles(row.hash)}>
+            Browse Files
+          </button>
+          {!isInGraph && (
+            <button className="button" onClick={() => showInGraph(row.hash)}>
+              Show in Graph
+            </button>
+          )}
+        </div>
+      )}
+
       {row.stash && (
         <div className="actions">
           <button className="button primary" onClick={() => post({ type: 'stashApply', payload: { stash: row.stash! } })}>
@@ -201,7 +223,7 @@ const Commit: React.FC = () => {
       )}
 
       {detail ? (
-        <FileList key={row.hash} from={detail.parents[0]} to={detail.hash} stats={detail.stats} files={detail.changedFiles} />
+        <FileList key={row.hash} from={detail.parents[0]} patchFrom={row.stash ? detail.parents[0] : undefined} to={detail.hash} stats={detail.stats} files={detail.changedFiles} />
       ) : (
         <div className="muted">Loading…</div>
       )}

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { UNCOMMITTED } from '../../shared/messages';
+import { operationNames, UNCOMMITTED } from '../../shared/messages';
 import { post, selectCommit } from '../controller';
 import { useGraphStore } from '../store/graphStore';
 
@@ -13,7 +13,7 @@ export const OperationBanner: React.FC = () => {
     <div className="banner">
       <span className="grow">
         <strong>
-          A {operation} is in progress{rebase && ` (step ${rebase.step} of ${rebase.total})`}.
+          A {operationNames[operation]} is in progress{rebase && ` (step ${rebase.step} of ${rebase.total})`}.
         </strong>{' '}
         {isEditing
           ? 'You can change the last commit now: stage your changes, then continue.'

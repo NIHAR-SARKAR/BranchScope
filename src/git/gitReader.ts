@@ -10,11 +10,13 @@ import type {
   GitOperation,
   GitRef,
   GitStash,
+  LogFilter,
   LogQuery,
   RepoState,
   RepoStatus,
   TagDetail,
 } from '../shared/messages';
+import { createMatcher } from '../shared/search';
 import {
   DETAIL_FORMAT,
   REF_FORMAT,
@@ -31,7 +33,8 @@ import {
   type ParsedRefs,
 } from './parser';
 import { toWebUrl } from './remoteUrl';
-import { runGit, type RunOptions } from './run';
+import { readBisect } from './bisect';
+import { runGit, runGitRaw, safeName, type RunOptions } from './run';
 
 export interface LogOptions {
   order: CommitOrder;
@@ -50,7 +53,45 @@ export const defaultLogOptions: LogOptions = {
   includeReflogs: false,
 };
 
+/** Finds changes on every branch, but not the merges that only pass them on. */
+const ALL_CHANGES = ['--full-history', '--no-merges'];
+
 const REF_PATTERNS = ['refs/heads', 'refs/remotes', 'refs/tags'];
+
+/** Commits examined in one go when searching. Looking at changed lines takes far longer than reading messages. */
+const SEARCH_COMMITS = 5000;
+const CODE_SEARCH_COMMITS = 300;
+/** A search answers after this time with what it has found so far. */
+const SEARCH_TIME_MS = 700;
+
+export interface LogPage {
+  commits: GitCommit[];
+  hasMore: boolean;
+  /** Offset of the next page. */
+  next: number;
+}
+
+interface LogSource {
+  global: string[];
+  args: string[];
+  input?: string;
+}
+
+/** Matches files whose path contains the text, wherever they are. */
+function pathPattern(text: string): string {
+  return `:(top,icase)*${text.replace(/\\/g, '/').replace(/[*?[\]]/g, '\\$&')}*`;
+}
+
+/** Conditions git checks itself. */
+function filterArgs({ author, since, until, noMerges }: LogFilter = {}): string[] {
+  return [
+    ...(author?.trim() ? ['--fixed-strings', '--regexp-ignore-case', `--author=${author.trim()}`] : []),
+    // Without a time, git would use the current one.
+    ...(since ? [`--since=${since}T00:00:00`] : []),
+    ...(until ? [`--until=${until}T23:59:59`] : []),
+    ...(noMerges ? ['--no-merges'] : []),
+  ];
+}
 
 /** Everything that only reads the repository. */
 export class GitReader {
@@ -136,14 +177,15 @@ export class GitReader {
   }
 
   async getStatus(): Promise<RepoStatus> {
-    const [head, branch, status, operation] = await Promise.all([
+    const [head, branch, status, operation, bisect] = await Promise.all([
       this.getHead(),
       this.getCurrentBranch(),
       this.exec(['status', '--porcelain', '-z']),
       this.getOperation(),
+      readBisect(this),
     ]);
     const rebase = operation === 'rebase' ? await this.getRebaseProgress() : undefined;
-    return { head, branch, operation, rebase, ...parseStatus(status) };
+    return { head, branch, operation, rebase, bisect, ...parseStatus(status) };
   }
 
   private async getRebaseProgress(): Promise<RepoStatus['rebase']> {
@@ -156,6 +198,7 @@ export class GitReader {
   async getOperation(): Promise<GitOperation | undefined> {
     const gitDir = await this.getGitDir();
     const has = (name: string) => fs.existsSync(path.join(gitDir, name));
+    if (has('rebase-apply/applying')) return 'am';
     // A rebase also writes CHERRY_PICK_HEAD when it stops, so check it first.
     if (has('rebase-merge') || has('rebase-apply')) return 'rebase';
     if (has('MERGE_HEAD')) return 'merge';
@@ -174,42 +217,83 @@ export class GitReader {
     return { root: this.root, branches: refs.branches, remotes, webUrl, stashes, status };
   }
 
-  async getLog(
-    query: LogQuery,
-    offset: number,
-    limit: number,
-    options: LogOptions = defaultLogOptions
-  ): Promise<{ commits: GitCommit[]; hasMore: boolean }> {
+  /**
+   * Reads a page of the history. A filter that git does not offer is applied here, to one part of the
+   * history after the other. Such a page ends early when it takes long, so that results appear as they are found.
+   */
+  async getLog(query: LogQuery, offset: number, limit: number, options: LogOptions = defaultLogOptions, signal?: AbortSignal): Promise<LogPage> {
+    const { search, onlyLabelled } = query.filter ?? {};
+    const matches = search && createMatcher(search.text, search.scope, search.isRegex);
+    const code = search?.scope === 'code' && search.text.trim() ? search : undefined;
     const [refs, head] = await Promise.all([this.getRefs(), this.getHead()]);
-    if (!head && refs.byCommit.size === 0) return { commits: [], hasMore: false };
+    const source = this.getSource(query, refs, head, options);
+    if (!source) return { commits: [], hasMore: false, next: offset };
 
-    const args = [
-      '--literal-pathspecs',
-      'log',
-      '-z',
-      '--no-color',
-      '--no-show-signature',
-      `--${options.order}-order`,
-      `--format=${logFormat(options.useMailmap)}`,
-      ...(options.firstParent ? ['--first-parent'] : []),
-      `--skip=${offset}`,
-      // One extra commit tells whether there is another page.
-      `--max-count=${limit + 1}`,
-    ];
+    const read = async (skip: number, count: number) => {
+      const args = [
+        ...source.global,
+        'log',
+        '-z',
+        '--no-color',
+        '--no-show-signature',
+        `--${options.order}-order`,
+        `--format=${logFormat(options.useMailmap, !!matches)}`,
+        ...(options.firstParent ? ['--first-parent'] : []),
+        ...filterArgs(query.filter),
+        `--skip=${skip}`,
+        // One extra commit tells whether there is another page.
+        `--max-count=${count + 1}`,
+        ...source.args,
+      ];
+      const commits = parseGitLog(await this.exec(args, { input: source.input, signal }), refs.byCommit, !!matches);
+      return { commits: commits.slice(0, count), hasMore: commits.length > count };
+    };
+    if (!matches && !code && !onlyLabelled) return { ...(await read(offset, limit)), next: offset + limit };
 
-    let input: string | undefined;
-    if (query.filePath) {
-      if (!head) return { commits: [], hasMore: false };
-      args.push('--follow', 'HEAD', '--', query.filePath);
-    } else {
-      const selection = this.selectRefs(query, refs, head, options);
-      if (!selection) return { commits: [], hasMore: false };
-      args.push(...selection.args, '--');
-      input = selection.input;
+    const started = Date.now();
+    const found: GitCommit[] = [];
+    let next = offset;
+    let hasMore = true;
+    while (hasMore && found.length < limit && Date.now() - started < SEARCH_TIME_MS) {
+      const size = code ? CODE_SEARCH_COMMITS : SEARCH_COMMITS;
+      const part = await read(next, size);
+      next += size;
+      hasMore = part.hasMore;
+      const changed = code && (await this.findChangedCode(part.commits.map((c) => c.hash), code, signal));
+      for (const { body, ...commit } of part.commits) {
+        if (onlyLabelled && commit.refs.length === 0) continue;
+        if (changed && !changed.has(commit.hash)) continue;
+        if (!matches || matches({ ...commit, body })) found.push(commit);
+      }
     }
+    return { commits: found, hasMore, next };
+  }
 
-    const commits = parseGitLog(await this.exec(args, { input }), refs.byCommit);
-    return { commits: commits.slice(0, limit), hasMore: commits.length > limit };
+  /** Those of the given commits that add or remove a line with this text. */
+  private async findChangedCode(hashes: string[], search: { text: string; isRegex: boolean }, signal?: AbortSignal): Promise<Set<string>> {
+    if (hashes.length === 0) return new Set();
+    const pattern = search.isRegex ? search.text.trim() : search.text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const out = await this.exec(['log', '--no-walk=unsorted', '--stdin', '--no-show-signature', '--no-ext-diff', '-s', '-i', `-G${pattern}`, '--format=%H'], {
+      input: `${hashes.join('\n')}\n`,
+      signal,
+    });
+    return new Set(out.split('\n').filter(Boolean));
+  }
+
+  /** The commits to start from, and the files to look at. */
+  private getSource(query: LogQuery, refs: ParsedRefs, head: string | undefined, options: LogOptions): LogSource | undefined {
+    const { from, to, search } = query.filter ?? {};
+    const range = from || to ? [`${from ? `${safeName(from)}..` : ''}${safeName(to || 'HEAD')}`] : undefined;
+    if (query.filePath) {
+      if (!head) return undefined;
+      // Git can follow renames of a single file only.
+      const follow = query.filePath.endsWith('/') ? ALL_CHANGES : ['--follow'];
+      return { global: ['--literal-pathspecs'], args: [...follow, ...(range ?? ['HEAD']), '--', query.filePath] };
+    }
+    const start = range ? { args: range, input: undefined } : this.selectRefs(query, refs, head, options);
+    if (!start) return undefined;
+    const paths = search?.scope === 'file' && search.text.trim() ? [pathPattern(search.text.trim())] : [];
+    return { global: [], args: [...(paths.length ? ALL_CHANGES : []), ...start.args, '--', ...paths], input: start.input };
   }
 
   /** Hashes of the shown commits that touch a file whose path contains `text`. */
@@ -217,8 +301,7 @@ export class GitReader {
     const [refs, head] = await Promise.all([this.getRefs(), this.getHead()]);
     const selection = this.selectRefs(query, refs, head, options);
     if (!selection) return [];
-    const pattern = text.replace(/\\/g, '/').replace(/[*?[\]]/g, '\\$&');
-    const out = await this.exec(['log', '--no-show-signature', '--format=%H', ...selection.args, '--', `:(top,icase)*${pattern}*`], {
+    const out = await this.exec(['log', '--no-show-signature', '--format=%H', ...ALL_CHANGES, ...selection.args, '--', pathPattern(text)], {
       input: selection.input,
     });
     return out.split('\n').filter(Boolean);
@@ -344,8 +427,13 @@ export class GitReader {
     return parseTag(name, await this.exec(['for-each-ref', `--format=${TAG_FORMAT}`, `refs/tags/${name}`]));
   }
 
-  getFileContent(ref: string, filePath: string): Promise<string> {
-    return this.exec(['show', '--no-ext-diff', `${ref}:${filePath}`]);
+  async getFileContent(ref: string, filePath: string): Promise<string> {
+    return (await this.getFileBytes(ref, filePath)).toString('utf8');
+  }
+
+  /** Also works for files that are not text. An empty `ref` means the staging area. */
+  getFileBytes(ref: string, filePath: string): Promise<Buffer> {
+    return runGitRaw(['cat-file', 'blob', `${ref}:${filePath}`], { cwd: this.root });
   }
 
   async getStashes(): Promise<GitStash[]> {

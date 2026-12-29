@@ -3,7 +3,7 @@ import { paletteColor } from './colorManager';
 import type { GraphLayout } from './graphLayout';
 import { resolveThemeColor } from './themeColors';
 
-export type RowKind = 'commit' | 'merge' | 'stash' | 'uncommitted';
+export type RowKind = 'commit' | 'merge' | 'stash' | 'uncommitted' | 'run';
 
 export interface DrawOptions {
   /** Canvas size in CSS pixels. */
@@ -59,6 +59,19 @@ export function drawGraph(ctx: CanvasRenderingContext2D, graph: GraphLayout, opt
       ctx.arc(x(lane), y(row), dotRadius * 2, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
+    }
+
+    if (kind === 'run') {
+      // Three small dots on the line stand for the commits that are not shown.
+      ctx.fillStyle = background;
+      ctx.fillRect(x(lane) - 2, y(row) - dotRadius * 1.8, 4, dotRadius * 3.6);
+      ctx.fillStyle = stroke;
+      for (const offset of [-1.2, 0, 1.2]) {
+        ctx.beginPath();
+        ctx.arc(x(lane), y(row) + offset * dotRadius, dotRadius * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      continue;
     }
 
     ctx.beginPath();

@@ -1,12 +1,13 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { DiffContentProvider } from './diffProvider';
+import { BlameNotes } from './blame';
 import { GitClient } from './git/gitClient';
 import { setGitPath } from './git/run';
 import { GraphPanel, PANEL_TYPE } from './graphPanel';
 import type { Operations } from './operations';
-import { discoverRepositories, findRoot } from './repositories';
+import { discoverRepositories, findRoot, locateFile, locateFolder } from './repositories';
 import { Reviews } from './reviews';
+import { RevisionFiles } from './revisionFiles';
 import { configuredGitPaths } from './settings';
 import { UNCOMMITTED } from './shared/messages';
 import { BranchScopeLauncherProvider } from './views/branchScopeView';
@@ -42,6 +43,7 @@ export function activate(context: vscode.ExtensionContext): void {
         repos,
         initial,
         filePath,
+        blame,
         () => {
           panel = undefined;
         },
@@ -50,6 +52,11 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     return panel;
   };
+
+  const blame = new BlameNotes(async (root, hash) => {
+    if (!(await findRoot(root))) return;
+    (await showPanel(root))?.open({ to: hash, isLost: (await new GitClient(root).findLost([hash])).has(hash) });
+  });
 
   const activeFileRoot = async (): Promise<string | undefined> => {
     const uri = vscode.window.activeTextEditor?.document.uri;
@@ -63,15 +70,15 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showWarningMessage('BranchScope: Open a file to see its history.');
       return;
     }
-    const directory = path.dirname(uri.fsPath);
+    const isFolder = !!((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory);
+    const directory = isFolder ? uri.fsPath : path.dirname(uri.fsPath);
     const root = await findRoot(directory);
     if (!root) {
       void vscode.window.showWarningMessage('BranchScope: This file is not in a Git repository.');
       return;
     }
-    // Ask git for the location: comparing paths fails for symbolic links and mapped drives.
-    const prefix = (await new GitClient(directory).exec(['rev-parse', '--show-prefix'])).replace(/\r?\n$/, '');
-    await showPanel(root, prefix + path.basename(uri.fsPath));
+    // The top folder has the history of the whole repository.
+    await showPanel(root, (isFolder ? await locateFolder(directory) : await locateFile(uri.fsPath)) || undefined);
   };
 
   const withPanel = (action: (panel: GraphPanel) => void) => async () => {
@@ -136,6 +143,10 @@ export function activate(context: vscode.ExtensionContext): void {
     command('branchscope.push', withOperations((o) => o.remotes.push())),
     command('branchscope.stash', withOperations((o) => o.tagsAndStashes.stashChanges())),
     command('branchscope.undo', withOperations((o) => o.history.undo())),
+    command('branchscope.goToCommit', withOperations((o) => o.files.goTo())),
+    command('branchscope.applyPatch', withOperations((o) => o.patches.apply())),
+    command('branchscope.createPatch', withOperations((o) => o.patches.create([]))),
+    command('branchscope.showReflog', withPanel((p) => void p.showReflog('HEAD'))),
     command('branchscope.manageRemotes', withOperations((o) => o.remotes.manage())),
     command('branchscope.resumeReview', resumeReview),
     command('branchscope.endAllReviews', async () => {
@@ -153,7 +164,8 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     }),
     vscode.window.registerTreeDataProvider('branchscope.launcher', new BranchScopeLauncherProvider()),
-    DiffContentProvider.register(),
+    RevisionFiles.register(),
+    blame,
     { dispose: () => panel?.dispose() }
   );
 }

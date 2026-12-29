@@ -3,9 +3,12 @@ import type { GitClient } from '../git/gitClient';
 import { buildRemoteCommitUrl } from '../git/remoteUrl';
 import type { WebToExtMessage } from '../shared/messages';
 import { UndoHistory, type UndoStorage } from '../undo';
+import { BisectOperations } from './bisect';
 import { BranchOperations } from './branches';
 import { CommitOperations } from './commits';
+import { FileOperations } from './files';
 import { HistoryOperations } from './history';
+import { PatchOperations } from './patches';
 import { RemoteOperations } from './remotes';
 import { Runner, short, type Host } from './runner';
 import { TagAndStashOperations } from './tagsAndStashes';
@@ -16,9 +19,12 @@ import { WorkingTreeOperations } from './workingTree';
  * confirmation it needs first; dismissing a prompt always cancels the action.
  */
 export class Operations {
+  readonly bisect: BisectOperations;
   readonly branches: BranchOperations;
   readonly commits: CommitOperations;
+  readonly files: FileOperations;
   readonly history: HistoryOperations;
+  readonly patches: PatchOperations;
   readonly remotes: RemoteOperations;
   readonly tagsAndStashes: TagAndStashOperations;
   readonly workingTree: WorkingTreeOperations;
@@ -31,6 +37,9 @@ export class Operations {
     this.undoHistory = new UndoHistory(git, undoStorage);
     const runner = new Runner(git, host, this.undoHistory);
     this.whenFilesSettle = () => runner.whenQuickActionsEnd();
+    this.bisect = new BisectOperations(runner);
+    this.files = new FileOperations(runner);
+    this.patches = new PatchOperations(runner);
     this.branches = new BranchOperations(runner);
     this.commits = new CommitOperations(runner, this.branches);
     this.history = new HistoryOperations(runner);
@@ -40,7 +49,7 @@ export class Operations {
   }
 
   async handle(message: WebToExtMessage): Promise<void> {
-    const { branches, commits, history, remotes, tagsAndStashes, workingTree } = this;
+    const { bisect, branches, commits, files, history, patches, remotes, tagsAndStashes, workingTree } = this;
     switch (message.type) {
       case 'checkoutCommit':
         return commits.checkout(message.payload.hash);
@@ -73,6 +82,24 @@ export class Operations {
         return history.rebaseOnto(message.payload.ref);
       case 'undo':
         return history.undo();
+
+      case 'startBisect':
+        return bisect.start(message.payload.good, message.payload.bad);
+      case 'markBisect':
+        return bisect.mark(message.payload.verdict, message.payload.hash);
+      case 'stopBisect':
+        return bisect.stop();
+
+      case 'saveFileAs':
+        return files.saveAs(message.payload.hash, message.payload.path);
+      case 'restoreFile':
+        return files.restore(message.payload.from, message.payload.to, message.payload.file, message.payload.side);
+      case 'goToCommit':
+        return files.goTo(message.payload.text);
+      case 'createPatch':
+        return patches.create(message.payload.hashes);
+      case 'applyPatch':
+        return patches.apply();
 
       case 'createBranch':
         return branches.create(message.payload.hash);

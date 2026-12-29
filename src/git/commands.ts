@@ -155,6 +155,22 @@ export function commitArgs({ amend, signOff, author, date }: CommitOptions): str
   ];
 }
 
+export interface ApplyOptions {
+  /** Creates the commits described in the patches, instead of only changing files. */
+  asCommits?: boolean;
+  /** Merges what does not fit exactly, which can end in conflicts. */
+  merge?: boolean;
+  reverse?: boolean;
+  /** For commits: the line endings in the patch are those of the files. */
+  keepLineEndings?: boolean;
+}
+
+export function applyArgs(files: string[], { asCommits, merge, reverse, keepLineEndings }: ApplyOptions = {}): string[] {
+  return asCommits
+    ? ['am', '--3way', ...(keepLineEndings ? ['--keep-cr'] : []), '--', ...files]
+    : ['apply', ...(merge ? ['--3way'] : []), ...(reverse ? ['--reverse'] : []), '--', ...files];
+}
+
 /** Writes a command the way it could be typed into a terminal. */
 export function formatCommand(args: string[]): string {
   const quote = (arg: string) => (/^[\w./:=@~^+-]+$/.test(arg) ? arg : `"${arg.replace(/(["\\$`])/g, '\\$1')}"`);

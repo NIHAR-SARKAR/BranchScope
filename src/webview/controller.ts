@@ -5,16 +5,18 @@ import type {
   ExtToWebMessage,
   GitCommit,
   GraphSettings,
+  LogFilter,
   LogQuery,
   RebaseStep,
   RepoState,
   UiState,
   WebToExtMessage,
 } from '../shared/messages';
-import { emptyForm, initialState, useGraphStore, type CommitForm, type RebaseDraft } from './store/graphStore';
+import { emptyFilter, emptyForm, initialState, useGraphStore, type CommitForm, type FilterForm, type RebaseDraft } from './store/graphStore';
 import { setPalette } from './utils/colorManager';
+import { collapseRuns } from './utils/collapse';
 import { buildRows, findAncestors, findRelative } from './utils/rows';
-import type { SearchScope } from './utils/search';
+import { createMatcher, type SearchScope } from '../shared/search';
 
 // All communication with the extension, and the state changes it causes.
 
@@ -24,7 +26,9 @@ interface VsCodeApi {
 
 const { getState, setState } = useGraphStore;
 
-const FILE_SEARCH_DELAY_MS = 300;
+const SEARCH_DELAY_MS = 350;
+const MAX_VISITED = 100;
+export const EXPAND_COMMITS = 50;
 const SAVE_DELAY_MS = 500;
 
 let api: VsCodeApi | undefined;
@@ -41,10 +45,17 @@ let seeking: string | null = null;
 /** The comparison whose answer is still wanted, as `from..to`. */
 let wantedComparison: string | null = null;
 let saveUiTimer: ReturnType<typeof setTimeout> | undefined;
-let fileSearchTimer: ReturnType<typeof setTimeout> | undefined;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let saveDraftTimer: ReturnType<typeof setTimeout> | undefined;
 /** Message suggested by git that was already offered, so that it can be deleted. */
 let offeredMessage = '';
+/** How the commits being loaded are filtered. */
+let requestedLimit: 'list' | 'range' | null = null;
+/** The filter of the last request, as text. */
+let requestedFilter: string | undefined;
+/** Commits looked at so far, and which of them is shown. */
+let visited: string[] = [];
+let visitedIndex = -1;
 
 export function connect(vscodeApi: VsCodeApi): void {
   api = vscodeApi;
@@ -55,6 +66,9 @@ export function connect(vscodeApi: VsCodeApi): void {
   isFirstState = false;
   seeking = null;
   offeredMessage = '';
+  requestedLimit = null;
+  visited = [];
+  visitedIndex = -1;
   setState(initialState, true);
   post({ type: 'ready' });
 }
@@ -64,41 +78,104 @@ export function post(message: WebToExtMessage): void {
 }
 
 useGraphStore.subscribe((state, previous) => {
-  const { commits, repoState, fileHistoryPath, settings } = state;
+  const { commits, repoState, fileHistoryPath, settings, limit } = state;
   if (
     commits === previous.commits &&
     repoState === previous.repoState &&
     fileHistoryPath === previous.fileHistoryPath &&
-    settings === previous.settings
+    settings === previous.settings &&
+    limit === previous.limit
   ) {
+    if (
+      state.rows !== previous.rows ||
+      state.revealed !== previous.revealed ||
+      state.ui.collapse !== previous.ui.collapse ||
+      !state.searchText.trim() !== !previous.searchText.trim()
+    ) {
+      updateShown();
+    }
     return;
   }
   const rows = buildRows({
     commits,
     stashes: repoState?.stashes ?? [],
     status: repoState?.status,
-    isFileHistory: !!fileHistoryPath,
+    isLimited: !!fileHistoryPath || !!limit,
     showStashes: settings.showStashes,
     showUncommitted: settings.showUncommittedChanges,
   });
+  // This comes back here, and then updates what is shown.
   setState({ rows });
 });
 
+/** Rows are only hidden in the plain graph, where nobody is looking for something. */
+function updateShown(): void {
+  const { rows, ui, revealed, searchText, fileHistoryPath, limit, repoState } = getState();
+  if (!ui.collapse || searchText.trim() || fileHistoryPath || limit === 'list') {
+    setState({ shown: { rows, runOf: new Map() } });
+    return;
+  }
+  const { head, bisect } = repoState?.status ?? {};
+  const keep = [...revealed, head, bisect?.bad, ...(bisect?.good ?? []), ...(bisect?.skipped ?? [])];
+  setState({ shown: collapseRuns(rows, new Set(keep.filter((h): h is string => !!h))) });
+}
+
+/** The search when it limits the graph to its matches. */
+function appliedSearch(): LogFilter['search'] {
+  const { searchText, searchScope, searchRegex, searchAll } = getState();
+  // Looking through all changes takes too long to highlight matches in the graph.
+  if (!searchText.trim() || (!searchAll && searchScope !== 'code') || getSearchError()) return undefined;
+  return { text: searchText.trim(), scope: searchScope, isRegex: searchRegex };
+}
+
+function currentFilter(): LogFilter | undefined {
+  const { filter } = getState();
+  const search = appliedSearch();
+  const text = (value: string) => value.trim() || undefined;
+  const result: LogFilter = {
+    search,
+    author: text(filter.author),
+    since: text(filter.since),
+    until: text(filter.until),
+    noMerges: filter.noMerges || undefined,
+    onlyLabelled: filter.onlyLabelled || undefined,
+    from: text(filter.from),
+    to: text(filter.to),
+  };
+  return Object.values(result).some(Boolean) ? result : undefined;
+}
+
 function currentQuery(): LogQuery {
   const { hiddenRefs, showRemotes, fileHistoryPath } = getState();
-  return { hiddenRefs: [...hiddenRefs], showRemotes, filePath: fileHistoryPath ?? undefined };
+  return { hiddenRefs: [...hiddenRefs], showRemotes, filePath: fileHistoryPath ?? undefined, filter: currentFilter() };
+}
+
+/** Whether loaded commits are limited, or will be once they have arrived. */
+export function isLimited(): boolean {
+  return !!currentFilter();
 }
 
 function requestCommits(offset: number, limit: number): void {
   pendingRequest = ++lastRequestId;
+  const query = currentQuery();
+  const { filter } = query;
+  requestedFilter = JSON.stringify(filter);
+  if (offset === 0) requestedLimit = !filter ? null : filter.search || filter.author || filter.noMerges || filter.onlyLabelled ? 'list' : 'range';
   setState({ loading: true });
-  post({ type: 'requestCommits', payload: { requestId: pendingRequest, offset, limit, query: currentQuery() } });
+  post({ type: 'requestCommits', payload: { requestId: pendingRequest, offset, limit, query } });
 }
 
-/** Loads the first page again, e.g. because a filter changed. */
-function restart(): void {
+/** Loads the first page again, e.g. because a filter changed, and goes to a commit once it is there. */
+function restart(target: string | null = null): void {
+  seeking = target;
   requestCommits(0, getState().settings.commitLimit);
   requestFileMatches();
+}
+
+/** Loads the first page after a list has changed. In the whole graph, the selected commit can be far down. */
+function reloadList(): void {
+  const { selectedHash, fileHistoryPath } = getState();
+  restart(selectedHash === UNCOMMITTED || fileHistoryPath || isLimited() ? null : selectedHash);
 }
 
 /** Reloads what is currently shown, keeping the loaded depth and thus the scroll position. */
@@ -134,10 +211,12 @@ export function handleMessage(message: ExtToWebMessage): void {
         root,
         repos,
         fileHistoryPath: filePath ?? null,
-        ...(changed ? { hiddenRefs: new Set<string>(), repoState: null, commits: [], hasMore: false, workingTree: null, rebase: null } : {}),
+        ...(changed ? { hiddenRefs: new Set<string>(), repoState: null, commits: [], hasMore: false, workingTree: null, rebase: null, reflog: null, filter: emptyFilter, searchAll: false, revealed: new Set<string>() } : {}),
       });
       if (changed) {
         offeredMessage = '';
+        visited = [];
+        visitedIndex = -1;
         resetForm(draft);
       }
       isFirstState ||= changed;
@@ -161,7 +240,7 @@ export function handleMessage(message: ExtToWebMessage): void {
       pendingRequest = null;
       seeking = null;
       // Not retrying automatically: the same request would most likely fail again.
-      setState({ loading: false, hasMore: false, error: message.payload.message });
+      setState({ loading: false, hasMore: false, isOutdated: false, error: message.payload.message });
       break;
 
     case 'commitDetails':
@@ -187,7 +266,7 @@ export function handleMessage(message: ExtToWebMessage): void {
       const plan = message.payload;
       const steps = plan.commits.map(({ hash }): RebaseStep => ({ hash, action: 'pick' }));
       clearSelection();
-      setState({ rebase: { plan, steps, autostash: plan.changes > 0, moveBranches: false } });
+      setState({ reflog: null, rebase: { plan, steps, autostash: plan.changes > 0, moveBranches: false } });
       break;
     }
 
@@ -234,17 +313,30 @@ export function handleMessage(message: ExtToWebMessage): void {
     }
 
     case 'open': {
-      const { from, to } = message.payload;
+      const { from, to, isLost } = message.payload;
+      if (getState().reflog) closeReflog();
       if (from) {
         clearSelection();
         showComparison(from, to);
       } else {
         selectCommit(to);
       }
+      if (isLost) break;
       // The uncommitted changes have no row while there are none.
-      if (to !== UNCOMMITTED || getState().rows[0]?.hash === UNCOMMITTED) scrollToCommit(to);
+      if (to !== UNCOMMITTED || getState().rows[0]?.hash === UNCOMMITTED) showInGraph(to);
       break;
     }
+
+    case 'files': {
+      const { hash, ...files } = message.payload;
+      if (getState().browse?.hash === hash) setState({ browse: { hash, files } });
+      break;
+    }
+
+    case 'reflog':
+      clearSelection();
+      setState({ reflog: message.payload, rebase: null });
+      break;
 
     case 'fileMatches':
       setState({ fileMatches: { text: message.payload.text, hashes: new Set(message.payload.hashes) } });
@@ -276,10 +368,11 @@ function applySettings(settings: GraphSettings): void {
   settingsApplied = true;
 }
 
-function receiveCommits(payload: { requestId: number; offset: number; commits: GitCommit[]; hasMore: boolean }): void {
+function receiveCommits(payload: Extract<ExtToWebMessage, { type: 'commits' }>['payload']): void {
   if (payload.requestId !== pendingRequest) return;
   pendingRequest = null;
-  nextOffset = payload.offset + payload.commits.length;
+  nextOffset = payload.next;
+  const previous = getState().rows;
 
   let commits = payload.commits;
   if (payload.offset > 0) {
@@ -288,7 +381,9 @@ function receiveCommits(payload: { requestId: number; offset: number; commits: G
     const known = new Set(loaded.map((c) => c.hash));
     commits = [...loaded, ...commits.filter((c) => !known.has(c.hash))];
   }
-  setState({ commits, hasMore: payload.hasMore, loading: false, error: null });
+  setState({ commits, hasMore: payload.hasMore, loading: false, error: null, limit: requestedLimit, isOutdated: false });
+  // A search that has not found anything yet goes on by itself.
+  if (payload.hasMore && payload.commits.length === 0) loadMore();
 
   if (seeking) {
     scrollToCommit(seeking);
@@ -296,6 +391,9 @@ function receiveCommits(payload: { requestId: number; offset: number; commits: G
   }
   const { selectedHash, selection, rows } = getState();
   const known = new Set(rows.map((r) => r.hash)).add(UNCOMMITTED);
+  // Only what has disappeared is closed. Commits opened from elsewhere, such as the reflog, were never in the graph.
+  const wasShown = previous.some((r) => r.hash === selectedHash);
+  if (selectedHash && selection.length === 1 && !known.has(selectedHash) && !wasShown) return;
   if (selectedHash && !known.has(selectedHash)) clearSelection();
   else if (selection.some((hash) => !known.has(hash))) setSelection(selection.filter((hash) => known.has(hash)), selectedHash!);
 }
@@ -326,6 +424,7 @@ function receiveRepoState(repoState: RepoState): void {
 export function scrollToCommit(hash: string): void {
   seeking = null;
   if (getState().rows.some((r) => r.hash === hash)) {
+    if (getState().shown.runOf.has(hash)) reveal([hash]);
     setState({ scrollTarget: { hash } });
   } else if (pendingRequest !== null || getState().hasMore) {
     seeking = hash;
@@ -339,13 +438,52 @@ function select(selectedHash: string | null, selection: string[]): void {
   setState({ selectedHash, selection, ...NOTHING_SHOWN });
 }
 
-const NOTHING_SHOWN = { detail: null, comparison: null, tag: null, review: null };
+const NOTHING_SHOWN = { browse: null, detail: null, comparison: null, tag: null, review: null };
 
 export function clearSelection(): void {
   select(null, []);
 }
 
-export function selectCommit(hash: string): void {
+/** Remembers a commit for going back to it. Moving through the graph step by step counts as one visit. */
+function visit(hash: string, isStep: boolean): void {
+  if (hash === UNCOMMITTED || hash === visited[visitedIndex]) return;
+  visited = [...visited.slice(0, isStep ? Math.max(0, visitedIndex) : visitedIndex + 1), hash].slice(-MAX_VISITED);
+  visitedIndex = visited.length - 1;
+}
+
+/** Goes to the commit looked at before (-1) or after (1) this one. */
+export function goToVisited(direction: 1 | -1): void {
+  // With nothing open, going back means the last one that was.
+  const isClosed = !getState().selectedHash;
+  const next = visitedIndex + (isClosed && direction === -1 ? 0 : direction);
+  if (!visited[next]) return;
+  visitedIndex = next;
+  selectCommit(visited[next]);
+  setScrollIfShown(visited[next]);
+}
+
+function setScrollIfShown(hash: string): void {
+  if (getState().rows.some((r) => r.hash === hash)) scrollToCommit(hash);
+}
+
+function reveal(hashes: string[]): void {
+  setState({ revealed: new Set([...getState().revealed, ...hashes]) });
+}
+
+/** Shows collapsed commits, a part of them at a time when there are many. */
+export function expandRun(row: GitCommit): void {
+  reveal(row.run?.slice(0, EXPAND_COMMITS) ?? []);
+}
+
+export function setCollapse(collapse: boolean): void {
+  setState({ revealed: new Set() });
+  updateUi({ collapse });
+  const { selectedHash } = getState();
+  if (selectedHash) setScrollIfShown(selectedHash);
+}
+
+export function selectCommit(hash: string, isStep = false): void {
+  visit(hash, isStep);
   // What was read when the panel was last open may be long out of date.
   if (hash === UNCOMMITTED && getState().selectedHash !== UNCOMMITTED) setState({ workingTree: null });
   select(hash, [hash]);
@@ -406,9 +544,23 @@ function requestDetails(hash: string): void {
 }
 
 /** Selects a row and scrolls to it. */
-export function revealCommit(hash: string): void {
-  selectCommit(hash);
-  scrollToCommit(hash);
+export function revealCommit(hash: string, isStep = false): void {
+  selectCommit(hash, isStep);
+  // A filtered list or the reflog stays: the details offer to leave it.
+  if (getState().fileHistoryPath || isLimited() || getState().reflog) setScrollIfShown(hash);
+  else scrollToCommit(hash);
+}
+
+/** Goes to a commit in the graph, leaving a filtered list that does not have it. */
+export function showInGraph(hash: string): void {
+  if (getState().reflog) setState({ reflog: null });
+  const isShown = getState().rows.some((r) => r.hash === hash);
+  if (isShown || !(getState().fileHistoryPath || isLimited())) {
+    scrollToCommit(hash);
+    return;
+  }
+  setState({ fileHistoryPath: null, filter: emptyFilter, searchText: '' });
+  restart(hash);
 }
 
 /** Compares two rows, always from the older to the newer one. */
@@ -431,16 +583,17 @@ function showComparison(from: string, to: string): void {
 
 /** Moves the selection to the row above or below. */
 export function selectAdjacent(offset: 1 | -1): void {
-  const { rows, selectedHash } = getState();
+  const { shown, selectedHash } = getState();
+  const rows = shown.rows.filter((r) => !r.run);
   const next = rows[rows.findIndex((r) => r.hash === selectedHash) + offset];
-  if (selectedHash && next) revealCommit(next.hash);
+  if (selectedHash && next) revealCommit(next.hash, true);
 }
 
 /** Moves the selection along the branch. */
 export function selectRelative(direction: 'parent' | 'child', alternative: boolean): void {
   const { rows, selectedHash } = getState();
   const next = selectedHash && findRelative(rows, selectedHash, direction, alternative);
-  if (next) revealCommit(next);
+  if (next) revealCommit(next, true);
 }
 
 /** Moves to the next or previous stash, starting over at the end. */
@@ -483,7 +636,28 @@ export function toggleRemotes(): void {
 
 export function closeFileHistory(): void {
   setState({ fileHistoryPath: null });
+  reloadList();
+}
+
+/** Shows the history of a file, or of a folder when the path ends with a slash. */
+export function showHistoryOf(path: string): void {
+  clearSelection();
+  setState({ fileHistoryPath: path, reflog: null });
   restart();
+}
+
+export function openFiles(hash: string): void {
+  if (getState().selectedHash !== hash || getState().selection.length !== 1) selectCommit(hash);
+  setState({ browse: { hash } });
+  post({ type: 'requestFiles', payload: { hash } });
+}
+
+export function closeFiles(): void {
+  setState({ browse: null });
+}
+
+export function closeReflog(): void {
+  setState({ reflog: null });
 }
 
 export function setZoom(zoom: number): void {
@@ -491,18 +665,48 @@ export function setZoom(zoom: number): void {
   setState({ zoom: Math.round(Math.max(0.5, Math.min(2, zoom)) * 100) / 100 });
 }
 
-export function setSearch(searchText: string, searchScope: SearchScope): void {
-  setState({ searchText, searchScope });
-  clearTimeout(fileSearchTimer);
-  if (searchScope === 'file' && searchText.trim()) {
-    fileSearchTimer = setTimeout(requestFileMatches, FILE_SEARCH_DELAY_MS);
+/** Why the search cannot be used as a regular expression. */
+export function getSearchError(): string | undefined {
+  const { searchText, searchScope, searchRegex } = getState();
+  // Git has its own rules for searching in code, and reports mistakes itself.
+  if (!searchRegex || searchScope === 'code') return undefined;
+  try {
+    createMatcher(searchText, searchScope, true);
+    return undefined;
+  } catch (err) {
+    return (err as Error).message;
   }
 }
 
-function requestFileMatches(): void {
+type SearchState = { searchText: string; searchScope: SearchScope; searchRegex: boolean; searchAll: boolean };
+
+/** Highlights matches while typing, or limits the graph to them. */
+export function updateSearch(change: Partial<SearchState>): void {
+  setState(change);
   const { searchText, searchScope } = getState();
+  clearTimeout(searchTimer);
+  // Emptying the field or pressing a button takes effect at once.
+  const delay = change.searchText?.trim() ? SEARCH_DELAY_MS : 0;
+  const isOutdated = JSON.stringify(currentFilter()) !== requestedFilter;
+  setState({ isOutdated });
+  if (isOutdated) searchTimer = setTimeout(reloadList, delay);
+  else if (searchScope === 'file' && searchText.trim()) searchTimer = setTimeout(requestFileMatches, delay);
+}
+
+export function updateFilter(change: Partial<FilterForm>, isImmediate = false): void {
+  setState({ filter: { ...getState().filter, ...change }, showFilter: true, isOutdated: true });
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(reloadList, isImmediate ? 0 : SEARCH_DELAY_MS);
+}
+
+export function clearFilter(): void {
+  updateFilter(emptyFilter, true);
+}
+
+function requestFileMatches(): void {
+  const { searchText, searchScope, searchAll } = getState();
   const text = searchText.trim();
-  if (searchScope === 'file' && text) {
+  if (searchScope === 'file' && text && !searchAll) {
     post({ type: 'requestFileMatches', payload: { text, query: currentQuery() } });
   }
 }

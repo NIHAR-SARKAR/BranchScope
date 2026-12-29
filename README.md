@@ -12,9 +12,9 @@
 
 ## 🎬 See It in Action
 
-[![BranchScope in action: browsing, searching, committing, interactive rebase, undo, combining commits, and resolving a conflict](./media/demo.webp)](https://github.com/NIHAR-SARKAR/BranchScope/blob/main/media/demo.mp4)
+[![BranchScope in action: browsing, searching and filtering the whole history, blame, committing, interactive rebase, undo, resolving a conflict, bisect, recovering a lost commit, and patches](./media/demo.webp)](https://github.com/NIHAR-SARKAR/BranchScope/blob/main/media/demo.mp4)
 
-*Recorded in VS Code with version 0.6 on a copy of [recharts](https://github.com/recharts/recharts), a project with over 5,600 commits. Waiting times are shortened. Click the picture for the sharper video.*
+*Recorded in VS Code with version 0.7 on a copy of [recharts](https://github.com/recharts/recharts), a project with over 5,600 commits. Waiting times are shortened. Click the picture for the sharper video with voice and music.*
 
 ---
 
@@ -50,9 +50,19 @@
 - Warns before commits that are already pushed are rewritten
 
 ### 🔍 Search & Filter
-- Search loaded commits by **message, author, hash, or changed file**
+- Search the **whole history** by message, author, hash, branch, changed file, or **changed code**
+- Combine terms: `login -test "exact words"`, or use a regular expression
+- Filter by author, dates, commits in one branch but not in another, merges, or labels
+- Collapse runs of plain commits to see the shape of the history
 - Sidebar with branches, tags, and stashes; hide branches or define your own filters such as `feature/*`
-- History of a single file, including renames
+- History of a folder, or of a single file, including renames
+
+### 🔬 Investigate
+- **Blame notes** in the editor, colored by age; go to the commit of a line, or to the file before that change
+- **Browse all files** as they were at any commit, and open, compare, save, or restore them
+- **Bisect:** answer Good or Bad a few times to find the commit that broke something
+- **Reflog:** find commits lost in a reset or a deleted branch, and get them back
+- Create **patches** and apply them, after a check that they fit
 
 ### ⚡ Git Operations
 - **Commits:** checkout, create branch, add tag, merge, cherry-pick and revert (also several), reword, combine, reset, drop
@@ -117,7 +127,8 @@ npm run build
 - **Right-click** Fetch, Pull, or Push in the toolbar for their options
 - **Right-click** commits, branches, tags, stashes, uncommitted changes, files, or the column header for all actions
 - **Ctrl/Cmd+scroll** to zoom, **middle-drag** to pan a wide graph
-- **⋯** in the toolbar has columns, details position, zoom, and remotes
+- **Right-click** a file or folder in the Explorer for its history and blame, under **BranchScope**
+- **⋯** in the toolbar has patches, earlier positions, columns, details position, zoom, and remotes
 
 ### Keyboard Shortcuts
 
@@ -125,6 +136,8 @@ npm run build
 |------|--------|
 | `Ctrl/Cmd+F` | Search; then `Enter` / `Shift+Enter` for the next / previous match |
 | `Ctrl/Cmd+H` | Go to the checked-out commit |
+| `Ctrl/Cmd+G` | Go to a commit by hash, branch, or tag |
+| `Alt+←` / `→` | Previous / next visited commit |
 | `Ctrl/Cmd+R` | Refresh |
 | `Ctrl/Cmd+S`, `Ctrl/Cmd+Shift+S` | Next / previous stash |
 | `↑` / `↓` | Commit above / below |
@@ -132,7 +145,7 @@ npm run build
 | `Ctrl/Cmd+Enter` | Commit, while writing the message; confirm a dialog |
 | `P` `R` `S` `F` `E` `D` | Pick, reword, squash, fixup, edit, or drop the focused commit while preparing a rebase |
 | `Alt+↑` / `↓` | Move the focused commit while preparing a rebase |
-| `Esc` | Close the details, a dialog, or the rebase editor |
+| `Esc` | Close the details, a dialog, the reflog, or the rebase editor |
 
 ---
 
@@ -221,8 +234,8 @@ Found a bug or have a feature request? [Open an issue](https://github.com/NIHAR-
 
 ## 📋 Roadmap
 
-- [ ] Search by date range
 - [ ] Merge conflict preview
+- [ ] Overview of branches, worktrees, and submodules
 - [ ] Export graph as PNG/SVG
 
 ---

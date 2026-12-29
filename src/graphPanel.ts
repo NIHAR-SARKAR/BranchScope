@@ -7,6 +7,7 @@ import {
   openFileAtRevision,
   openFileDiff,
   openMergeEditor,
+  openPatch,
   openWorkingFile,
   openWorkingTreeDiff,
 } from './diffProvider';
@@ -16,6 +17,8 @@ import { RepoWatcher } from './repoWatcher';
 import { discoverRepositories, samePath } from './repositories';
 import { Reviews } from './reviews';
 import { affectsHistory, readGraphSettings, readLogOptions } from './settings';
+import type { BlameNotes } from './blame';
+import { UNCOMMITTED } from './shared/messages';
 import type { ExtToWebMessage, RepoEntry, UiState, WebToExtMessage } from './shared/messages';
 
 interface Session {
@@ -23,9 +26,13 @@ interface Session {
   operations: Operations;
   watcher?: RepoWatcher;
   refsSignature?: string;
+  /** Stops reading commits that are no longer asked for, such as those of an unfinished search. */
+  reading?: AbortController;
   /** Counts reads of the uncommitted changes, so that a slow one never replaces a newer one. */
   workingTreeReads: number;
 }
+
+type OpenTarget = Extract<ExtToWebMessage, { type: 'open' }>['payload'];
 
 const UI_STATE_KEY = 'uiState';
 const MAX_RECENT_MESSAGES = 20;
@@ -44,13 +51,16 @@ export class GraphPanel implements vscode.Disposable {
   private readonly reviews: Reviews;
   private readonly dialogs = new Dialogs((message) => this.post(message));
   /** Commit or comparison to open once the graph is ready. */
-  private toOpen: { from?: string; to: string } | undefined;
+  private toOpen: OpenTarget | undefined;
+  /** The same for a list of earlier positions. */
+  private pendingReflog: string | undefined;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
     private repos: RepoEntry[],
     root: string,
     private filePath: string | undefined,
+    private readonly blame: BlameNotes,
     onDispose: () => void,
     /** Panel restored by VS Code after a restart. */
     restored?: vscode.WebviewPanel
@@ -101,7 +111,7 @@ export class GraphPanel implements vscode.Disposable {
   }
 
   /** Selects a commit, or the comparison of two. */
-  open(target: { from?: string; to: string }): void {
+  open(target: OpenTarget): void {
     this.toOpen = this.ready ? undefined : target;
     this.post({ type: 'open', payload: target });
   }
@@ -138,7 +148,7 @@ export class GraphPanel implements vscode.Disposable {
       onFilesChanged: () => void this.sendStatus(session),
       onCommitted: (message) => void this.committed(root, message),
       ask: (dialog) => this.dialogs.ask(dialog),
-      open: (hash) => this.open({ to: hash }),
+      open: (hash, isLost) => this.open({ to: hash, isLost }),
       openRebase: (plan) => this.post({ type: 'rebasePlan', payload: plan }),
       onRebaseStarted: () => this.post({ type: 'rebaseStarted' }),
     }, {
@@ -178,6 +188,15 @@ export class GraphPanel implements vscode.Disposable {
     if (session !== this.session || read !== session.workingTreeReads) return;
     const recentMessages = this.context.globalState.get<string[]>(messagesKey(session.git.root), []);
     this.post({ type: 'workingTree', payload: { ...workingTree, recentMessages } });
+  }
+
+  /** Lists the earlier positions of HEAD, or of a branch given by its full name. */
+  async showReflog(ref: string): Promise<void> {
+    if (!this.ready) {
+      this.pendingReflog = ref;
+      return;
+    }
+    this.post({ type: 'reflog', payload: { ref, entries: await this.session.git.getReflog(ref) } });
   }
 
   private async committed(root: string, message: string): Promise<void> {
@@ -254,6 +273,7 @@ export class GraphPanel implements vscode.Disposable {
         this.sendRepoInfo();
         if (this.toOpen) this.open(this.toOpen);
         this.dialogs.show();
+        if (this.pendingReflog) await this.showReflog(this.pendingReflog);
         return;
 
       case 'selectRepo': {
@@ -265,12 +285,14 @@ export class GraphPanel implements vscode.Disposable {
 
       case 'requestCommits': {
         const { requestId, offset, limit, query } = message.payload;
+        session.reading?.abort();
+        const reading = (session.reading = new AbortController());
         try {
           if (offset === 0) session.refsSignature = await git.getRefsSignature();
-          const result = await git.getLog(query, offset, limit, readLogOptions());
-          this.post({ type: 'commits', payload: { requestId, offset, ...result } });
+          const result = await git.getLog(query, offset, limit, readLogOptions(), reading.signal);
+          if (!reading.signal.aborted) this.post({ type: 'commits', payload: { requestId, offset, ...result } });
         } catch (err) {
-          this.post({ type: 'commitsFailed', payload: { requestId, message: (err as Error).message } });
+          if (!reading.signal.aborted) this.post({ type: 'commitsFailed', payload: { requestId, message: (err as Error).message } });
         }
         return;
       }
@@ -364,6 +386,25 @@ export class GraphPanel implements vscode.Disposable {
 
       case 'openFile':
         await openWorkingFile(git.root, message.payload.path);
+        return;
+
+      case 'openPatch':
+        await openPatch(git.root, message.payload.from, message.payload.to);
+        return;
+
+      case 'blame':
+        if (message.payload.hash === UNCOMMITTED) await this.blame.openWorkingFile(git.root, message.payload.path);
+        else await this.blame.open(git.root, message.payload.hash, message.payload.path);
+        return;
+
+      case 'requestFiles': {
+        const { hash } = message.payload;
+        this.post({ type: 'files', payload: { hash, ...(await git.getFiles(hash)) } });
+        return;
+      }
+
+      case 'requestReflog':
+        await this.showReflog(message.payload.ref);
         return;
 
       case 'openFileAtRevision':

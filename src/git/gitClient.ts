@@ -1,5 +1,7 @@
-import type { GitOperation, GitRef, GitStash, ResetMode } from '../shared/messages';
+import type { BisectVerdict, GitOperation, GitRef, GitStash, ResetMode } from '../shared/messages';
+import { readBisectTerms } from './bisect';
 import {
+  applyArgs,
   branchArgs,
   cherryPickArgs,
   fetchArgs,
@@ -11,6 +13,7 @@ import {
   revertArgs,
   stashArgs,
   tagArgs,
+  type ApplyOptions,
   type FetchOptions,
   type MergeOptions,
   type PickOptions,
@@ -76,6 +79,62 @@ export class GitClient extends GitHistory {
 
   async finishOperation(operation: GitOperation, action: 'continue' | 'skip' | 'abort'): Promise<void> {
     await this.exec([operation, `--${action}`]);
+  }
+
+  // ---- Bisect ----
+
+  /** Checks out a commit in the middle, which the user then tests. */
+  async startBisect(good: string, bad: string): Promise<void> {
+    try {
+      await this.exec(['bisect', 'start', bad, good, '--']);
+    } catch (err) {
+      // Git may already have written down that a bisect is under way.
+      if ((await this.getStatus()).bisect) await this.stopBisect().catch(() => undefined);
+      throw err;
+    }
+  }
+
+  async markBisect(verdict: BisectVerdict, hash?: string): Promise<void> {
+    const terms = await readBisectTerms(this);
+    try {
+      await this.exec(['bisect', verdict === 'skip' ? 'skip' : terms[verdict], ...(hash ? [hash] : [])]);
+    } catch (err) {
+      // This is a result, not a failure: the commit is one of those that could not be tested.
+      if (!(err instanceof GitError && /only 'skip'ped commits left/.test(err.output))) throw err;
+    }
+  }
+
+  /** Ends the search and goes back to where it was started. */
+  async stopBisect(): Promise<void> {
+    await this.exec(['bisect', 'reset']);
+  }
+
+  // ---- Patches ----
+
+  /** Paths a patch changes, and whether it fits without merging. */
+  async checkPatch(files: string[], reverse: boolean): Promise<{ paths: string[]; problem?: string }> {
+    const options = reverse ? ['--reverse'] : [];
+    const out = await this.exec(['apply', '--numstat', '-z', ...options, '--', ...files]);
+    const paths = out.split('\0').flatMap((entry) => (/^[-\d]+\t[-\d]+\t./.test(entry) ? [entry.split('\t').slice(2).join('\t')] : []));
+    try {
+      await this.exec(['apply', '--check', ...options, '--', ...files]);
+      return { paths };
+    } catch (err) {
+      return { paths, problem: (err as Error).message };
+    }
+  }
+
+  async applyPatch(files: string[], options: ApplyOptions): Promise<void> {
+    // Otherwise the cleaning up below would end something else.
+    if (await this.getOperation()) throw new GitError('Finish or abort the current operation first.', '');
+    try {
+      await this.exec(applyArgs(files, options));
+    } catch (err) {
+      // Without conflicts there is nothing to resolve, so git should not go on waiting for that.
+      const { operation, conflicts } = await this.getStatus();
+      if (options.asCommits && operation === 'am' && conflicts === 0) await this.exec(['am', '--abort']);
+      throw err;
+    }
   }
 
   // ---- Tags ----

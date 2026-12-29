@@ -85,6 +85,17 @@ textarea.input { display: block; resize: vertical; line-height: 1.4; }
 .search option { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
 .search .icon-button { height: 22px; padding: 0 3px; }
 
+.search.invalid { border-color: var(--vscode-inputValidation-errorBorder, var(--deleted)); }
+.regex { font-family: var(--mono); }
+.filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: 12px; }
+.filter-bar label:not(.check) { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 11px; }
+.filter-bar .input { width: 140px; min-height: 26px; height: 26px; }
+.filter-bar .check { align-items: center; height: 26px; }
+.filter-bar .check input { margin: 0; }
+input[type=date] { color-scheme: light dark; }
+.vscode-dark input[type=date], .vscode-high-contrast input[type=date] { color-scheme: dark; }
+.vscode-light input[type=date] { color-scheme: light; }
+
 .banner { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--vscode-inputValidation-warningBackground, rgba(200, 150, 0, 0.2)); }
 .banner.error { background: var(--vscode-inputValidation-errorBackground, rgba(200, 0, 0, 0.2)); }
 
@@ -136,6 +147,29 @@ textarea.input { display: block; resize: vertical; line-height: 1.4; }
 .progress { position: absolute; top: 0; left: 0; right: 0; height: 2px; overflow: hidden; z-index: 2; pointer-events: none; }
 .progress::after { content: ''; display: block; width: 30%; height: 100%; background: var(--vscode-progressBar-background, var(--accent)); animation: slide 1.1s linear infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(430%); } }
+
+.row.run .message { color: var(--muted); font-size: 12px; }
+.row.run .message::before { content: '⋯ '; }
+.mark { flex-shrink: 0; padding: 0 7px; border: 1px solid currentColor; border-radius: 9px; font-size: 11px; font-weight: 600; line-height: 16px; }
+.mark-good { color: var(--added); }
+.mark-bad { color: var(--deleted); }
+.mark-skipped, .mark-lost { color: var(--modified); }
+
+.reflog { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; min-height: 0; padding: 14px 10px 0; font-size: 12px; }
+.reflog header { display: flex; align-items: flex-start; padding: 0 8px; }
+.reflog h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
+.reflog p { margin: 0; }
+.reflog > .check { padding: 0 8px; }
+.reflog-list { flex: 1; min-height: 0; overflow-y: auto; }
+.reflog-list > p { padding: 8px; }
+.reflog-entry { display: flex; align-items: center; gap: 12px; padding: 5px 8px; border-radius: 6px; cursor: pointer; line-height: 1.4; }
+.reflog-entry:hover { background: var(--hover); }
+.reflog-entry.selected { background: var(--selected); }
+.reflog-entry > * { flex-shrink: 0; }
+.reflog-entry > .grow { flex-shrink: 1; }
+
+.link.back { margin-bottom: 10px; font-family: inherit; }
+.files-tree { margin-top: 8px; }
 
 .rebase { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .rebase header { padding: 14px 18px 10px; }

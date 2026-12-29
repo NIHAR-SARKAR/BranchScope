@@ -5,6 +5,10 @@ import { Icon } from '../icons';
 
 export type MenuItem =
   | { label: string; action: () => void; checked?: boolean; danger?: boolean }
+  /** Opens another menu in place of this one. */
+  | { label: string; items: MenuItem[] }
+  /** Returns to the menu this one was opened from. */
+  | { label: string; back: MenuItem[] }
   | 'separator';
 
 const useMenu = create<{ x: number; y: number; items: MenuItem[] | null }>(() => ({ x: 0, y: 0, items: null }));
@@ -50,6 +54,11 @@ export const ContextMenu: React.FC = () => {
     // The graph has shortcuts for the same keys.
     e.stopPropagation();
     if (e.key === 'Escape') close();
+    // An entry with more actions opens and closes with the arrow keys as well.
+    const focused = document.activeElement as HTMLElement | null;
+    if ((e.key === 'ArrowRight' && focused?.dataset.kind === 'more') || (e.key === 'ArrowLeft' && ref.current?.querySelector('[data-kind=back]'))) {
+      (e.key === 'ArrowRight' ? focused! : ref.current!.querySelector<HTMLElement>('[data-kind=back]')!).click();
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     const buttons = Array.from(ref.current!.querySelectorAll('button'));
@@ -72,6 +81,27 @@ export const ContextMenu: React.FC = () => {
         {items.map((item, i) =>
           item === 'separator' ? (
             <div key={i} className="menu-separator" />
+          ) : 'items' in item ? (
+            <button
+              key={i}
+              type="button"
+              role="menuitem"
+              aria-haspopup
+              data-kind="more"
+              className="menu-item"
+              onClick={() => useMenu.setState({ items: [{ back: items, label: item.label }, 'separator', ...item.items] })}
+            >
+              <span className="menu-check" />
+              <span className="grow">{item.label}</span>
+              <Icon name="right" size={12} />
+            </button>
+          ) : 'back' in item ? (
+            <button key={i} type="button" role="menuitem" data-kind="back" className="menu-item" title="Back" onClick={() => useMenu.setState({ items: item.back })}>
+              <span className="menu-check">
+                <Icon name="left" size={12} />
+              </span>
+              <strong>{item.label}</strong>
+            </button>
           ) : (
             <button
               key={i}

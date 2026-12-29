@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { formatCommand, resetArgs } from '../git/commands';
-import { UNCOMMITTED, type GitRef, type ResetMode } from '../shared/messages';
+import { operationNames, UNCOMMITTED, type GitRef, type ResetMode } from '../shared/messages';
 import type { BranchOperations } from './branches';
 import { confirm, short, type Runner } from './runner';
 
@@ -73,7 +73,7 @@ export class CommitOperations {
     }
     if (
       action === 'abort' &&
-      !(await confirm(`Abort the ${operation}?`, 'Conflict resolutions made so far will be lost.', `Abort`))
+      !(await confirm(`Abort the ${operationNames[operation]}?`, 'Conflict resolutions made so far will be lost.', `Abort`))
     ) {
       return;
     }
@@ -85,6 +85,6 @@ export class CommitOperations {
         return;
       }
     }
-    await this.runner.run(`${operation}: ${action}`, () => this.runner.watchRewrite(() => this.git.finishOperation(operation, action)));
+    await this.runner.run(`${operationNames[operation]}: ${action}`, () => this.runner.watchRewrite(() => this.git.finishOperation(operation, action)));
   }
 }

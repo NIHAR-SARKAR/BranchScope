@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { CollapsedRows } from '../utils/collapse';
 import type {
   ChangedFile,
   DialogSpec,
@@ -10,13 +11,14 @@ import type {
   GraphSettings,
   RebasePlan,
   RebaseStep,
+  ReflogEntry,
   RepoEntry,
   RepoState,
   TagDetail,
   UiState,
   WorkingTree,
 } from '../../shared/messages';
-import type { SearchScope } from '../utils/search';
+import type { SearchScope } from '../../shared/search';
 
 export interface Comparison {
   from: string;
@@ -33,6 +35,17 @@ export interface CommitForm {
   newBranch: string;
   author: string;
   date: string;
+}
+
+/** What has been entered in the filter bar. */
+export interface FilterForm {
+  author: string;
+  since: string;
+  until: string;
+  noMerges: boolean;
+  onlyLabelled: boolean;
+  from: string;
+  to: string;
 }
 
 export interface OpenDialog {
@@ -61,8 +74,19 @@ export interface GraphState {
   commits: GitCommit[];
   /** Commits plus stashes and uncommitted changes; kept up to date by the controller. */
   rows: GitCommit[];
+  /** The rows of the graph, where some can stand for several commits. */
+  shown: CollapsedRows;
+  /** Commits that are shown although the ones around them are collapsed. */
+  revealed: Set<string>;
+  /**
+   * How the loaded commits were filtered: `list` when any of them can be missing in between,
+   * `range` when they are still one piece of history.
+   */
+  limit: 'list' | 'range' | null;
   hasMore: boolean;
   loading: boolean;
+  /** The search or filter has changed, but the commits shown are still the previous ones. */
+  isOutdated: boolean;
   error: string | null;
 
   hiddenRefs: Set<string>;
@@ -71,6 +95,11 @@ export interface GraphState {
 
   searchText: string;
   searchScope: SearchScope;
+  searchRegex: boolean;
+  /** Show only matches, from the whole history, instead of highlighting them. */
+  searchAll: boolean;
+  filter: FilterForm;
+  showFilter: boolean;
   fileMatches: { text: string; hashes: Set<string> } | null;
 
   /** The row selected last, whose details are shown. */
@@ -84,6 +113,10 @@ export interface GraphState {
   commitForm: CommitForm;
   dialog: OpenDialog | null;
   rebase: RebaseDraft | null;
+  /** Shown instead of the graph. */
+  reflog: { ref: string; entries: ReflogEntry[] } | null;
+  /** The files of a commit; undefined until the extension has answered. */
+  browse: { hash: string; files?: { paths: string[]; submodules: string[] } } | null;
   /** Files left to review in the commit or comparison with this key. */
   review: { key: string; remaining: Set<string> } | null;
   /** Branches and tags that include a commit, by hash. */
@@ -94,6 +127,8 @@ export interface GraphState {
 }
 
 export const emptyForm: CommitForm = { message: '', amend: false, signOff: false, newBranch: '', author: '', date: '' };
+
+export const emptyFilter: FilterForm = { author: '', since: '', until: '', noMerges: false, onlyLabelled: false, from: '', to: '' };
 
 export const initialState: GraphState = {
   settings: {
@@ -128,20 +163,29 @@ export const initialState: GraphState = {
       author: { visible: true, width: 150 },
       hash: { visible: true, width: 80 },
     },
+    collapse: false,
   },
   root: null,
   repos: [],
   repoState: null,
   commits: [],
   rows: [],
+  shown: { rows: [], runOf: new Map() },
+  revealed: new Set(),
+  limit: null,
   hasMore: false,
   loading: true,
+  isOutdated: false,
   error: null,
   hiddenRefs: new Set(),
   showRemotes: true,
   fileHistoryPath: null,
   searchText: '',
-  searchScope: 'message',
+  searchScope: 'all',
+  searchRegex: false,
+  searchAll: false,
+  filter: emptyFilter,
+  showFilter: false,
   fileMatches: null,
   selectedHash: null,
   selection: [],
@@ -152,6 +196,8 @@ export const initialState: GraphState = {
   commitForm: emptyForm,
   dialog: null,
   rebase: null,
+  reflog: null,
+  browse: null,
   review: null,
   containing: new Map(),
   scrollTarget: null,

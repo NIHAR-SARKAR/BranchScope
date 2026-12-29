@@ -125,7 +125,7 @@ describe('reading history', () => {
 describe('unusual repositories', () => {
   it('handles a repository without commits', async () => {
     const repo = new TestRepo();
-    expect(await repo.client.getLog(ALL, 0, 10)).toEqual({ commits: [], hasMore: false });
+    expect(await repo.client.getLog(ALL, 0, 10)).toEqual({ commits: [], hasMore: false, next: 0 });
     expect((await repo.client.getRepoState()).status).toMatchObject({ head: undefined, branch: 'main' });
     repo.dispose();
   });

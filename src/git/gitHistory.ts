@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { operationNames } from '../shared/messages';
 import type { RebaseCommit, RebasePlan, RebaseStep } from '../shared/messages';
 import { groupSteps, hasOwnMessage, joinMessages, stepsError } from '../shared/rebase';
 import { GitWorkingTree } from './gitWorkingTree';
@@ -68,7 +69,7 @@ export class GitHistory extends GitWorkingTree {
   /** Reads the commits a rebase would rewrite, and refuses what cannot be done safely. */
   async getRebasePlan(start: RebaseStart): Promise<RebasePlan> {
     const operation = await this.getOperation();
-    if (operation) throw new GitError(`Finish or abort the ${operation} first.`, '');
+    if (operation) throw new GitError(`Finish or abort the ${operationNames[operation]} first.`, '');
     const head = await this.getHead();
     if (!head) throw new GitError('There are no commits yet.', '');
 

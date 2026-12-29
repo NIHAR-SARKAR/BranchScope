@@ -1,14 +1,17 @@
 import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { UNCOMMITTED, type ChangedFile, type DiffStats } from '../../shared/messages';
-import { post, reviewKey, updateUi } from '../controller';
+import { post, reviewKey, showHistoryOf, updateUi } from '../controller';
 import { Icon, IconButton } from '../icons';
 import { useGraphStore } from '../store/graphStore';
 import { buildFileTree, type FolderNode } from '../utils/fileTree';
 import { showMenu, type MenuItem } from './ContextMenu';
+import { folderMenu } from './menus';
 
 interface FileListProps {
   from?: string;
+  /** Start of the text with all changes. A commit has none, so that its message is included. */
+  patchFrom?: string;
   to: string;
   stats: DiffStats;
   files: ChangedFile[];
@@ -25,7 +28,7 @@ const statusNames: Record<ChangedFile['status'], string> = {
 };
 
 /** The changed files of a commit or comparison, with code review progress. */
-export const FileList: React.FC<FileListProps> = ({ from, to, stats, files }) => {
+export const FileList: React.FC<FileListProps> = ({ from, patchFrom, to, stats, files }) => {
   const fileView = useGraphStore((s) => s.ui.fileView);
   const review = useGraphStore((s) => s.review);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -43,6 +46,7 @@ export const FileList: React.FC<FileListProps> = ({ from, to, stats, files }) =>
 
   const fileMenu = (file: ChangedFile): MenuItem[] => {
     const hash = file.revision ?? to;
+    const restore = (side: 'before' | 'after') => () => post({ type: 'restoreFile', payload: { from, to, file, side } });
     const isInCommit = to !== UNCOMMITTED && file.status !== 'D';
     return [
       { label: 'View Changes', action: () => open(file) },
@@ -53,6 +57,18 @@ export const FileList: React.FC<FileListProps> = ({ from, to, stats, files }) =>
           ]
         : []),
       { label: 'Open File', action: () => post({ type: 'openFile', payload: { path: file.path } }) },
+      'separator',
+      ...(isInCommit || (to === UNCOMMITTED && file.status !== 'D' && file.status !== 'U')
+        ? [{ label: 'Blame', action: () => post({ type: 'blame', payload: { hash, path: file.path } }) }]
+        : []),
+      { label: 'File History', action: () => showHistoryOf(file.path) },
+      ...(to === UNCOMMITTED
+        ? []
+        : [
+            { label: `Restore to ${to.slice(0, 7)}`, action: restore('after') },
+            { label: from ? `Restore to Before (${from.slice(0, 7)})` : 'Remove, as Before', action: restore('before') },
+          ]),
+      ...(isInCommit ? [{ label: 'Save As…', action: () => post({ type: 'saveFileAs', payload: { hash, path: file.path } }) }] : []),
       ...(review
         ? [
             'separator' as const,
@@ -102,6 +118,7 @@ export const FileList: React.FC<FileListProps> = ({ from, to, stats, files }) =>
             if (!next.delete(folder.path)) next.add(folder.path);
             setCollapsed(next);
           }}
+          onContextMenu={(e) => showMenu(e, folderMenu(folder.path))}
         >
           <Icon name={isOpen ? 'down' : 'right'} size={12} />
           <span className="ellipsis muted">{folder.name}</span>
@@ -140,6 +157,7 @@ export const FileList: React.FC<FileListProps> = ({ from, to, stats, files }) =>
             End Review
           </button>
         )}
+        <IconButton icon="text" label="View All Changes as Text" onClick={() => post({ type: 'openPatch', payload: { from: patchFrom, to } })} />
         <IconButton
           icon={fileView === 'tree' ? 'list' : 'tree'}
           label={fileView === 'tree' ? 'View as List' : 'View as Tree'}

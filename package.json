@@ -2,7 +2,7 @@
   "name": "branchscope",
   "displayName": "BranchScope",
   "description": "A modern, interactive Git commit graph for VS Code.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "NIHAR-SARKAR",
   "license": "MIT",
   "repository": {
@@ -55,7 +55,7 @@
       },
       {
         "command": "branchscope.showFileHistory",
-        "title": "Show File History",
+        "title": "Show History",
         "category": "BranchScope",
         "icon": "$(history)"
       },
@@ -117,6 +117,41 @@
       {
         "command": "branchscope.endAllReviews",
         "title": "End All Code Reviews",
+        "category": "BranchScope"
+      },
+      {
+        "command": "branchscope.toggleBlame",
+        "title": "Toggle Blame",
+        "category": "BranchScope"
+      },
+      {
+        "command": "branchscope.openLineCommit",
+        "title": "Show Commit of This Line",
+        "category": "BranchScope"
+      },
+      {
+        "command": "branchscope.blameBefore",
+        "title": "Blame Before This Change",
+        "category": "BranchScope"
+      },
+      {
+        "command": "branchscope.goToCommit",
+        "title": "Go to Commit...",
+        "category": "BranchScope"
+      },
+      {
+        "command": "branchscope.showReflog",
+        "title": "Show Earlier Positions (Reflog)",
+        "category": "BranchScope"
+      },
+      {
+        "command": "branchscope.createPatch",
+        "title": "Create Patch from Uncommitted Changes...",
+        "category": "BranchScope"
+      },
+      {
+        "command": "branchscope.applyPatch",
+        "title": "Apply Patch...",
         "category": "BranchScope"
       }
     ],
@@ -375,19 +410,64 @@
       ],
       "editor/title/context": [
         {
-          "command": "branchscope.showFileHistory",
+          "submenu": "branchscope.file",
           "group": "4_timeline",
           "when": "resourceScheme == file && gitOpenRepositoryCount != 0"
         }
       ],
       "explorer/context": [
         {
-          "command": "branchscope.showFileHistory",
+          "submenu": "branchscope.file",
           "group": "4_timeline",
-          "when": "!explorerResourceIsFolder && resourceScheme == file && gitOpenRepositoryCount != 0"
+          "when": "resourceScheme == file && gitOpenRepositoryCount != 0"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "branchscope.file",
+          "group": "4_timeline",
+          "when": "resourceScheme == file && gitOpenRepositoryCount != 0 || resourceScheme == branchscope"
+        }
+      ],
+      "branchscope.file": [
+        {
+          "command": "branchscope.showFileHistory",
+          "group": "1@1",
+          "when": "resourceScheme == file"
+        },
+        {
+          "command": "branchscope.toggleBlame",
+          "group": "1@2",
+          "when": "!explorerResourceIsFolder || editorTextFocus"
+        },
+        {
+          "command": "branchscope.openLineCommit",
+          "group": "2@1",
+          "when": "editorTextFocus && branchscope.hasBlame"
+        },
+        {
+          "command": "branchscope.blameBefore",
+          "group": "2@2",
+          "when": "editorTextFocus && branchscope.hasBlame"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "branchscope.openLineCommit",
+          "when": "branchscope.hasBlame"
+        },
+        {
+          "command": "branchscope.blameBefore",
+          "when": "branchscope.hasBlame"
         }
       ]
-    }
+    },
+    "submenus": [
+      {
+        "id": "branchscope.file",
+        "label": "BranchScope"
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.config.js --production",

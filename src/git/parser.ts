@@ -9,19 +9,23 @@ import type {
   GitRef,
   GitStash,
   RebaseCommit,
+  ReflogEntry,
   TagDetail,
 } from '../shared/messages';
 
 // Every format separates fields with NUL, the one byte that can never appear in
 // commit messages, names or paths.
 
-export function logFormat(useMailmap: boolean): string {
+export function logFormat(useMailmap: boolean, withBody = false): string {
   const author = useMailmap ? '%aN%x00%aE' : '%an%x00%ae';
-  return `%H%x00%h%x00%P%x00${author}%x00%aI%x00%cI%x00%s`;
+  return `%H%x00%h%x00%P%x00${author}%x00%aI%x00%cI%x00%s${withBody ? '%x00%b' : ''}`;
 }
 const LOG_FIELDS = 8;
 
-export const DETAIL_FORMAT = '%H%x00%P%x00%cn%x00%ce%x00%cI%x00%G?%x00%b';
+export const DETAIL_FORMAT = '%H%x00%P%x00%cn%x00%ce%x00%cI%x00%G?%x00%b%x00%s%x00%aN%x00%aE%x00%aI';
+
+export const REFLOG_FORMAT = '%H%x00%h%x00%P%x00%gd%x00%gs%x00%s%x00%aN%x00%aE';
+const REFLOG_FIELDS = 8;
 
 export const STASH_FORMAT = '%H%x00%P%x00%gs%x00%aI';
 const STASH_FIELDS = 4;
@@ -51,8 +55,8 @@ function records(output: string, size: number): string[][] {
   return result;
 }
 
-export function parseGitLog(output: string, refs: Map<string, GitRef[]>): GitCommit[] {
-  return records(output, LOG_FIELDS).map(([hash, shortHash, parents, author, email, date, commitDate, message]) => ({
+export function parseGitLog(output: string, refs: Map<string, GitRef[]>, withBody = false): (GitCommit & { body?: string })[] {
+  return records(output, LOG_FIELDS + (withBody ? 1 : 0)).map(([hash, shortHash, parents, author, email, date, commitDate, message, body]) => ({
     hash,
     shortHash,
     parents: parents.split(' ').filter(Boolean),
@@ -62,6 +66,22 @@ export function parseGitLog(output: string, refs: Map<string, GitRef[]>): GitCom
     date,
     commitDate,
     refs: refs.get(hash) ?? [],
+    ...(withBody ? { body } : {}),
+  }));
+}
+
+/** Reads `git reflog` with dates instead of numbers, newest first. */
+export function parseReflog(output: string, name: string): Omit<ReflogEntry, 'isLost'>[] {
+  return records(output, REFLOG_FIELDS).map(([hash, shortHash, parents, selector, action, message, author, email], index) => ({
+    name: `${name}@{${index}}`,
+    hash,
+    shortHash,
+    parents: parents.split(' ').filter(Boolean),
+    action,
+    message,
+    author,
+    email,
+    date: selector.match(/@\{(.*)\}$/)?.[1] ?? '',
   }));
 }
 
@@ -76,7 +96,7 @@ export function parseRebaseCommits(output: string): Omit<RebaseCommit, 'branches
 }
 
 export function parseCommitHeader(output: string): Omit<GitCommitDetail, 'stats' | 'changedFiles'> {
-  const [hash = '', parents = '', committer = '', committerEmail = '', commitDate = '', signature = '', body = ''] =
+  const [hash = '', parents = '', committer = '', committerEmail = '', commitDate = '', signature = '', body = '', message = '', author = '', email = '', date = ''] =
     output.split('\0');
   return {
     hash: hash.trim(),
@@ -86,6 +106,10 @@ export function parseCommitHeader(output: string): Omit<GitCommitDetail, 'stats'
     commitDate,
     signature: signature || 'N',
     body: body.trim(),
+    message,
+    author,
+    email,
+    date: date.trim(),
   };
 }
 

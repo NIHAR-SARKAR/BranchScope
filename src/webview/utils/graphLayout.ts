@@ -104,6 +104,11 @@ export function computeGraph(nodes: GraphNode[]): GraphLayout {
   return { points, segments, laneCount };
 }
 
+/** Links rows only where nothing is missing between them, for lists of commits picked from all over the history. */
+export function adjacentNodes(nodes: GraphNode[]): GraphNode[] {
+  return nodes.map(({ hash, parents }, i) => ({ hash, parents: parents.filter((p) => p === nodes[i + 1]?.hash) }));
+}
+
 /** Links each row to the next, for lists such as a file's history where parents are skipped. */
 export function linearNodes(nodes: { hash: string }[]): GraphNode[] {
   return nodes.map((node, i) => ({ hash: node.hash, parents: i + 1 < nodes.length ? [nodes[i + 1].hash] : [] }));

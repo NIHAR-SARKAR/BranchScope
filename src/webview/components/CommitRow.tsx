@@ -1,13 +1,15 @@
 import * as React from 'react';
 import { useState } from 'react';
 import { UNCOMMITTED, type DateFormat, type GitCommit, type GitRef } from '../../shared/messages';
-import { post, selectCommit, selectRange, toggleSelected } from '../controller';
+import { EXPAND_COMMITS, expandRun, post, selectCommit, selectRange, toggleSelected } from '../controller';
 import { Icon } from '../icons';
 import { useGraphStore } from '../store/graphStore';
 import { formatDate, formatFullDate } from '../utils/dateFormatter';
 import { Avatar } from './Avatar';
 import { showMenu } from './ContextMenu';
 import { refLabel, refMenu, rowMenu } from './menus';
+
+export type BisectMark = 'good' | 'bad' | 'skipped';
 
 interface CommitRowProps {
   row: GitCommit;
@@ -25,6 +27,7 @@ interface CommitRowProps {
   isDetachedHead: boolean;
   showRemotes: boolean;
   hiddenRefs: Set<string>;
+  mark?: BisectMark;
   /** Extra class names for selection, muting and search. */
   state: string;
   renderText: (text: string) => React.ReactNode;
@@ -33,10 +36,14 @@ interface CommitRowProps {
 
 export const CommitRow: React.FC<CommitRowProps> = React.memo((props) => {
   const { row } = props;
-  const isCommit = !row.stash && row.hash !== UNCOMMITTED;
+  const isCommit = !row.stash && !row.run && row.hash !== UNCOMMITTED;
   const date = props.dateType === 'commit' ? row.commitDate : row.date;
 
   const onClick = (e: React.MouseEvent) => {
+    if (row.run) {
+      expandRun(row);
+      return;
+    }
     const { selectedHash } = useGraphStore.getState();
     if (selectedHash && e.shiftKey) selectRange(row.hash);
     else if (selectedHash && (e.ctrlKey || e.metaKey)) toggleSelected(row.hash);
@@ -45,7 +52,7 @@ export const CommitRow: React.FC<CommitRowProps> = React.memo((props) => {
 
   return (
     <div
-      className={`row ${props.state}`}
+      className={`row ${row.run ? 'run' : ''} ${props.state}`}
       style={{ top: props.top, height: props.height, gridTemplateColumns: props.gridTemplateColumns }}
       onClick={onClick}
       onMouseDown={(e) => e.shiftKey && e.preventDefault()}
@@ -64,8 +71,9 @@ export const CommitRow: React.FC<CommitRowProps> = React.memo((props) => {
           </span>
         )}
         {row.stash && <Icon name="stash" size={14} />}
+        {props.mark && <span className={`mark mark-${props.mark}`}>{props.mark}</span>}
         <RefLabels {...props} refs={row.refs} />
-        <span className="message ellipsis" title={row.message}>
+        <span className="message ellipsis" title={row.run ? `Click to show ${row.run.length > EXPAND_COMMITS ? `the first ${EXPAND_COMMITS}` : 'them'}` : row.message}>
           {props.renderText(row.message)}
         </span>
       </div>

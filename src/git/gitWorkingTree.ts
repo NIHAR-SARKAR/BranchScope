@@ -2,15 +2,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { ChangedFile, CommitOptions, ConflictFile, WorkingTree } from '../shared/messages';
 import { commitArgs } from './commands';
-import { GitReader } from './gitReader';
+import { GitInspector } from './gitInspector';
 import { parseChangedFiles, parseUnmerged } from './parser';
-import { GitError, safeName } from './run';
+import { GitError, runGitRaw, safeName } from './run';
 
 /** Windows limits a command line to 32,767 characters. */
 const MAX_PATH_CHARACTERS = 20_000;
 
 /** Everything about files that are not committed yet. */
-export class GitWorkingTree extends GitReader {
+export class GitWorkingTree extends GitInspector {
   async getWorkingTree(): Promise<Omit<WorkingTree, 'recentMessages'>> {
     const diff = (...args: string[]) => this.exec(['diff', '-z', '-M', '--no-ext-diff', ...args, '--']);
     const [stagedNames, stagedCounts, names, counts, untracked, unmerged, headMessage, pushed, preparedMessage] = await Promise.all([
@@ -79,6 +79,7 @@ export class GitWorkingTree extends GitReader {
     }
     const file = { merge: 'MERGE_HEAD', 'cherry-pick': 'CHERRY_PICK_HEAD', revert: 'REVERT_HEAD' };
     if (!operation) return { ours: current, theirs: 'incoming changes' };
+    if (operation === 'am') return { ours: current, theirs: 'patch' };
     const hash = (await this.readGitFile(file[operation])).split('\n')[0].trim();
     if (operation === 'revert') return { ours: current, theirs: `before ${hash.slice(0, 7)}` };
     return { ours: current, theirs: await this.describe(hash) };
@@ -154,6 +155,46 @@ export class GitWorkingTree extends GitReader {
     }
     if (using !== 'file') await git('checkout', '-q', `--${using}`);
     await git('add', '-A');
+  }
+
+  /** Whether a file has changes, or is untracked or ignored, so that overwriting it would lose something. */
+  async hasChanges(filePath: string): Promise<boolean> {
+    return !!(await this.exec(['--literal-pathspecs', 'status', '--porcelain', '--ignored', '-z', '--', filePath]));
+  }
+
+  /** Puts a version of a file into the folder and the staging area. */
+  async restoreFile(hash: string, filePath: string): Promise<void> {
+    await this.exec(['--literal-pathspecs', 'checkout', '-q', hash, '--', filePath]);
+  }
+
+  /** Deletes a file and stages that. */
+  async removeFile(filePath: string): Promise<void> {
+    await this.exec(['--literal-pathspecs', 'rm', '-q', '-f', '--ignore-unmatch', '--', filePath]);
+    await fs.promises.rm(path.join(this.root, filePath), { force: true });
+  }
+
+  /** Commits as patches that keep the author and message, in the given order. */
+  async formatPatch(hashes: string[]): Promise<Buffer> {
+    const patches: Buffer[] = [];
+    for (const hash of hashes) patches.push(await runGitRaw(['format-patch', '--stdout', '--binary', '--no-signature', '--no-ext-diff', '-1', hash], { cwd: this.root }));
+    return Buffer.concat(patches);
+  }
+
+  /** Uncommitted changes as a patch: the staged ones, or all including new files. */
+  async formatChanges(onlyStaged: boolean): Promise<Buffer> {
+    const diff = (env?: Record<string, string>) => runGitRaw(['diff', '--cached', '--binary', '--no-color', '--no-ext-diff', '--'], { cwd: this.root, env });
+    if (onlyStaged) return diff();
+    // Staged in a copy of the staging area, so that the real one stays as it is.
+    const index = path.join(await this.getGitDir(), 'index');
+    const copy = `${index}.branchscope`;
+    try {
+      if (fs.existsSync(index)) await fs.promises.copyFile(index, copy);
+      const env = { GIT_INDEX_FILE: copy };
+      await this.exec(['add', '-A'], { env });
+      return await diff(env);
+    } finally {
+      await fs.promises.rm(copy, { force: true });
+    }
   }
 
   async hasConflictMarkers(filePath: string): Promise<boolean> {

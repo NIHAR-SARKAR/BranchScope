@@ -27,7 +27,12 @@ export interface RunOptions {
   env?: Record<string, string>;
 }
 
-export function runGit(args: string[], options: RunOptions = {}): Promise<string> {
+export async function runGit(args: string[], options?: RunOptions): Promise<string> {
+  return (await runGitRaw(args, options)).toString('utf8');
+}
+
+/** Returns the output as it is, for files that are not text. */
+export function runGitRaw(args: string[], options: RunOptions = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn(gitPath, args, {
       cwd: options.cwd,
@@ -66,11 +71,11 @@ export function runGit(args: string[], options: RunOptions = {}): Promise<string
       reject(new GitError(err.name === 'AbortError' ? 'Cancelled.' : `Could not run git: ${err.message}`, ''));
     });
     child.on('close', (code) => {
-      const out = Buffer.concat(stdout).toString('utf8');
       if (code === 0) {
-        resolve(out);
+        resolve(Buffer.concat(stdout));
         return;
       }
+      const out = Buffer.concat(stdout).toString('utf8');
       const err = Buffer.concat(stderr).toString('utf8').trim();
       reject(new GitError(err || out.trim() || `git ${args[0]} exited with code ${code}.`, err, `${out}\n${err}`));
     });

@@ -9,7 +9,7 @@ import { paletteColor } from '../utils/colorManager';
 import { drawGraph, type RowKind } from '../utils/drawGraph';
 import type { GraphLayout } from '../utils/graphLayout';
 import { findAncestors } from '../utils/rows';
-import { CommitRow } from './CommitRow';
+import { CommitRow, type BisectMark } from './CommitRow';
 import { showMenu } from './ContextMenu';
 import { HoverCard } from './HoverCard';
 import { Resizer } from './Resizer';
@@ -39,11 +39,12 @@ const MIN_MESSAGE_WIDTH = 260;
 function kindOf(row: GitCommit | undefined): RowKind {
   if (row?.hash === UNCOMMITTED) return 'uncommitted';
   if (row?.stash) return 'stash';
+  if (row?.run) return 'run';
   return row && row.parents.length > 1 ? 'merge' : 'commit';
 }
 
 export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, onPanX }) => {
-  const rows = useGraphStore((s) => s.rows);
+  const { rows } = useGraphStore((s) => s.shown);
   const hasMore = useGraphStore((s) => s.hasMore);
   const loading = useGraphStore((s) => s.loading);
   const settings = useGraphStore((s) => s.settings);
@@ -55,6 +56,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
   const hiddenRefs = useGraphStore((s) => s.hiddenRefs);
   const zoom = useGraphStore((s) => s.zoom);
   const status = useGraphStore((s) => s.repoState?.status);
+  const isFiltered = useGraphStore((s) => !!s.limit);
   const scrollTarget = useGraphStore((s) => s.scrollTarget);
   const renderText = useRichText();
 
@@ -195,12 +197,21 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
       setHoveredRow(e ? index : -1);
       if (!e) return;
       const rect = e.currentTarget.getBoundingClientRect();
-      const row = useGraphStore.getState().rows[index];
+      const row = useGraphStore.getState().shown.rows[index];
+      if (!row || row.run) return;
       const top = rect.top < window.innerHeight / 2 ? rect.bottom : rect.top;
       hoverTimer.current = setTimeout(() => setCard({ row, x: rect.right, y: top }), HOVER_DELAY_MS);
     },
     [hideCard]
   );
+
+  const bisect = status?.bisect;
+  const markOf = ({ hash }: GitCommit): BisectMark | undefined => {
+    if (!bisect) return undefined;
+    if (hash === bisect.bad) return 'bad';
+    if (bisect.good.includes(hash)) return 'good';
+    return bisect.skipped.includes(hash) ? 'skipped' : undefined;
+  };
 
   const stateOf = (row: GitCommit): string => {
     const isMuted =
@@ -293,6 +304,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
                   isDetachedHead={!status?.branch && status?.head === row.hash}
                   showRemotes={showRemotes}
                   hiddenRefs={hiddenRefs}
+                  mark={markOf(row)}
                   state={stateOf(row)}
                   renderText={renderText}
                   onHover={handleHover}
@@ -306,7 +318,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
             )}
           </div>
         </div>
-        {rows.length === 0 && <div className="empty">{loading ? 'Loading commits…' : 'No commits to show'}</div>}
+        {rows.length === 0 && <div className="empty">{loading ? 'Loading commits…' : isFiltered ? 'No commits match the filter' : 'No commits to show'}</div>}
         <canvas ref={canvasRef} style={{ width: graphWidth, height: viewportHeight }} />
       </div>
       {card && <HoverCard {...card} />}

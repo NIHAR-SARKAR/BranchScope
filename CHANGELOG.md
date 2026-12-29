@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.0
+
+### Added
+- Search the whole history, not only the loaded commits, with the clock button in the search box.
+- Search for changed code, in complete messages, or in everything at once. Combine words, exclude some with `-word`, use quotes for exact text, or a regular expression.
+- Filter by author, dates, commits in one branch but not in another, without merges, or only labelled commits.
+- Collapse runs of plain commits, to see how branches and merges fit together.
+- Blame notes in the editor, colored by age. From a line you can go to its commit, or to the file as it was before that change.
+- Browse all files as they were at a commit: open, compare, blame, save, or restore them.
+- Restore a file to a commit, or to the one before it.
+- History of a folder.
+- Bisect: pick a commit that works and one that does not, and answer Good, Bad, or Skip until the commit that broke something is found.
+- Earlier positions of branches (the reflog), with lost commits marked, to create a branch from them.
+- Create a patch from commits or from uncommitted changes, and apply one as commits, as changes to the files, or in reverse. It is checked first.
+- View all changes of a commit or a comparison as text.
+- Go to a commit by its hash or name (Ctrl/Cmd+G), and back and forth between visited commits (Alt+Left/Right).
+
+### Changed
+- Search looks at everything by default, including branch and tag names.
+- Comparing commits has a submenu of its own.
+- "Show File History" is now "Show History", in a BranchScope submenu of the Explorer and the editor.
+- Files opened from another file replace it, instead of opening one more column.
+
+### Fixed
+- Pictures and other files that are not text can be opened and compared at any commit.
+
 ## 0.6.0
 
 ### Added
