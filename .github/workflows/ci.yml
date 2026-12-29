@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Releases run the same checks.
+  workflow_call:
+    inputs:
+      macos:
+        description: Also test on macOS, whose minutes are the most expensive.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.macos && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type-check
+        run: npm run lint
+      - name: Test
+        run: npm test
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the package
+        run: npm run package
+      - name: Check that the package is intact
+        run: unzip -t branchscope-*.vsix
+      - name: Install and start it in the oldest supported VS Code
+        run: xvfb-run -a node scripts/smoke/run.js branchscope-*.vsix minimum
+      - name: Install and start it in the newest VS Code
+        run: xvfb-run -a node scripts/smoke/run.js branchscope-*.vsix stable
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vsix
+          path: branchscope-*.vsix
+          if-no-files-found: error

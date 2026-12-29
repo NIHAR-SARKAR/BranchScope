@@ -1,0 +1,17 @@
+src/
+node_modules/
+.git/
+**/*.map
+esbuild.config.js
+vitest.config.ts
+.vscode/
+.vscode-test/
+**/*.tsbuildinfo
+.gitignore
+package-lock.json
+media/generate_icon.py
+tsconfig.json
+docs/
+*.vsix
+.github/
+scripts/
