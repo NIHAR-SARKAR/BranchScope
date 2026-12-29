@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { UNCOMMITTED, type GitCommit, type GraphSettings, type RepoState, type WebToExtMessage } from '../shared/messages';
+import { UNCOMMITTED, type ChangedFile, type GitCommit, type GraphSettings, type RepoState, type WebToExtMessage, type WorkingTree } from '../shared/messages';
 import * as controller from '../webview/controller';
 import { initialState, useGraphStore } from '../webview/store/graphStore';
 
@@ -21,7 +21,7 @@ describe('webview controller', () => {
     sent = [];
     controller.connect({ postMessage: (m) => sent.push(m) });
     controller.handleMessage({ type: 'settings', payload: settings });
-    controller.handleMessage({ type: 'repoInfo', payload: { root: '/repo', repos: [{ root: '/repo', name: 'repo' }] } });
+    controller.handleMessage({ type: 'repoInfo', payload: { root: '/repo', repos: [{ root: '/repo', name: 'repo' }], draft: 'half a message' } });
   });
 
   it('applies the settings to the first request', () => {
@@ -60,7 +60,7 @@ describe('webview controller', () => {
   });
 
   it('keeps the loaded depth on refresh and the file filter while paging', () => {
-    controller.handleMessage({ type: 'repoInfo', payload: { root: '/repo', repos: [], filePath: 'a.txt' } });
+    controller.handleMessage({ type: 'repoInfo', payload: { root: '/repo', repos: [], filePath: 'a.txt', draft: '' } });
     answer(range(0, 100), true);
     controller.loadMore();
     expect(requests().at(-1)!.query.filePath).toBe('a.txt');
@@ -126,7 +126,7 @@ describe('webview controller', () => {
     controller.selectCommit(UNCOMMITTED);
     sent.length = 0;
     controller.handleMessage({ type: 'repoState', payload: repoState({ changes: 1 }) });
-    expect(sent).toMatchObject([{ type: 'requestCommitDetails', payload: { hash: UNCOMMITTED } }]);
+    expect(sent).toMatchObject([{ type: 'requestWorkingTree' }]);
     controller.handleMessage({ type: 'repoState', payload: repoState({ changes: 0 }) });
     expect(state().selectedHash).toBeNull();
   });
@@ -157,6 +157,131 @@ describe('webview controller', () => {
     expect(state().review).toBeNull();
     controller.handleMessage({ type: 'review', payload: { key: 'h1', remaining: ['a'] } });
     expect([...state().review!.remaining]).toEqual(['a']);
+  });
+
+  const select = (first: string, ...others: string[]) => {
+    controller.selectCommit(first);
+    others.forEach(controller.toggleSelected);
+  };
+  const comparison = (from: string, to: string) =>
+    controller.handleMessage({ type: 'comparison', payload: { from, to, stats: { files: 0, insertions: 0, deletions: 0 }, files: [] } });
+
+  it('compares two selected commits, and lists more', () => {
+    answer(range(0, 5), false);
+    select('h1', 'h3');
+    expect(sent.at(-1)).toMatchObject({ type: 'requestComparison', payload: { from: 'h3', to: 'h1' } });
+    controller.toggleSelected('h4');
+    // The answer arrives too late: three commits are selected by now.
+    comparison('h3', 'h1');
+    expect(state().comparison).toBeNull();
+    expect(controller.getSelectedRows().map((r) => r.hash)).toEqual(['h1', 'h3', 'h4']);
+    controller.compareCommits('h4', 'h1');
+    comparison('h4', 'h1');
+    expect(state().comparison).toMatchObject({ from: 'h4', to: 'h1' });
+    controller.toggleSelected('h4');
+    controller.toggleSelected('h3');
+    expect(state()).toMatchObject({ selectedHash: 'h1', selection: ['h1'], comparison: null });
+  });
+
+  it('selects a range that can be adjusted, without the stashes in between', () => {
+    answer(range(0, 5), false);
+    controller.handleMessage({ type: 'repoState', payload: repoState() });
+    controller.selectCommit('h3');
+    controller.selectRange('h0');
+    expect(state().selection).toEqual(['h0', 'h1', 'h2', 'h3']);
+    controller.selectRange('h4');
+    expect(state().selection).toEqual(['h3', 'h4']);
+  });
+
+  it('forgets selected commits that no longer exist', () => {
+    answer(range(0, 5), false);
+    select('h0', 'h1', 'h2');
+    controller.refresh();
+    answer(range(1, 5), false);
+    expect(state().selection).toEqual(['h1', 'h2']);
+    controller.refresh();
+    answer(range(3, 5), false);
+    expect(state().selection).toEqual([]);
+  });
+
+  const file = (path: string, status: ChangedFile['status'] = 'M'): ChangedFile => ({ path, status, insertions: 1, deletions: 0 });
+  const workingTree = (change: Partial<WorkingTree> = {}) =>
+    controller.handleMessage({
+      type: 'workingTree',
+      payload: { staged: [], unstaged: [file('a'), file('new', 'U')], conflicts: [], ours: '', theirs: '', headMessage: 'last', preparedMessage: '', recentMessages: [], ...change },
+    });
+
+  it('restores the message that was being written', () => {
+    expect(state().commitForm.message).toBe('half a message');
+  });
+
+  it('moves files between the lists before git has answered', () => {
+    workingTree();
+    controller.setStaged(state().workingTree!.unstaged, true);
+    expect(state().workingTree).toMatchObject({ staged: [{ path: 'a', status: 'M' }, { path: 'new', status: 'A' }], unstaged: [] });
+    controller.setStaged([state().workingTree!.staged[1]], false);
+    expect(state().workingTree).toMatchObject({ staged: [{ path: 'a' }], unstaged: [{ path: 'new', status: 'U' }] });
+    expect(sent.slice(-2).map((m) => m.type)).toEqual(['stage', 'unstage']);
+  });
+
+  it('commits what is staged, or everything when nothing is', () => {
+    controller.updateForm({ message: ' Fix ' });
+    expect(controller.getCommitPlan()).toBeUndefined();
+    workingTree();
+    controller.commit(false);
+    expect(sent.at(-1)).toMatchObject({ type: 'commit', payload: { options: { message: 'Fix' }, stage: [{ path: 'a' }, { path: 'new' }], push: false } });
+    workingTree({ staged: [file('b')] });
+    controller.commit(true);
+    expect(sent.at(-1)).toMatchObject({ payload: { stage: [], push: true } });
+    workingTree({ staged: [file('b')], conflicts: [{ path: 'c', oursDeleted: false, theirsDeleted: false }] });
+    sent.length = 0;
+    controller.commit(false);
+    expect(sent).toEqual([]);
+    controller.handleMessage({ type: 'committed' });
+    expect(state().commitForm.message).toBe('');
+  });
+
+  it('offers the last message when amending, and takes it back', () => {
+    workingTree();
+    controller.setAmend(true);
+    expect(state().commitForm.message).toBe('half a message');
+    controller.updateForm({ message: '', amend: false });
+    controller.setAmend(true);
+    expect(state().commitForm.message).toBe('last');
+    expect(controller.getCommitPlan()).toEqual({ label: 'Amend', stage: [] });
+    controller.setAmend(false);
+    expect(state().commitForm.message).toBe('');
+  });
+
+  it("offers git's message once, and never replaces what was written", () => {
+    workingTree({ preparedMessage: 'Merge x' });
+    expect(state().commitForm.message).toBe('half a message');
+    controller.updateForm({ message: '' });
+    workingTree({ preparedMessage: 'Merge x' });
+    expect(state().commitForm.message).toBe('');
+    workingTree({ preparedMessage: 'Merge y' });
+    expect(state().commitForm.message).toBe('Merge y');
+  });
+
+  it('lets the last commit be amended when nothing has changed', () => {
+    answer(range(0, 3), false);
+    controller.handleMessage({ type: 'repoState', payload: repoState({ changes: 0 }) });
+    controller.selectCommit(UNCOMMITTED);
+    controller.handleMessage({ type: 'repoState', payload: repoState({ changes: 0 }) });
+    expect(state().selectedHash).toBe(UNCOMMITTED);
+  });
+
+  it('answers the dialog that is open', () => {
+    const spec = { title: 'T', action: 'Go', fields: [{ kind: 'check' as const, name: 'force', label: 'F', value: false }] };
+    controller.handleMessage({ type: 'dialog', payload: { id: 7, spec, state: {} } });
+    controller.setDialogValue('force', true);
+    expect(sent.at(-1)).toEqual({ type: 'dialogChanged', payload: { id: 7, values: { force: true } } });
+    controller.handleMessage({ type: 'dialogState', payload: { id: 6, state: { warning: 'other' } } });
+    expect(state().dialog!.state).toEqual({});
+    controller.answerDialog(true);
+    expect(sent.at(-1)).toEqual({ type: 'dialogConfirmed', payload: { id: 7, values: { force: true } } });
+    controller.handleMessage({ type: 'dialogClosed', payload: { id: 7 } });
+    expect(state().dialog).toBeNull();
   });
 
   it('toggles remote branches', () => {

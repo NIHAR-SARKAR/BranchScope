@@ -3,6 +3,8 @@ import * as React from 'react';
 // Simple 16×16 line icons drawn for BranchScope.
 const paths = {
   branch: 'M5 3.5v9M5 3.5a1.5 1.5 0 1 0-.01 0M5 12.5a1.5 1.5 0 1 0 .01 0M11 5.5a1.5 1.5 0 1 0-.01 0M11 5.5c0 3-6 2.5-6 5',
+  commit: 'M8 10.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM1.5 8h4M10.5 8h4',
+  clock: 'M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM8 5v3l2 1.5',
   tag: 'M2.5 2.5h5l6 6-5 5-6-6zM5.5 5.5h.01',
   stash: 'M2.5 5.5h11v7h-11zM4 3h8M6.5 8.5h3',
   fetch: 'M8 2.5v8M5 7.5l3 3 3-3M3 13.5h10',

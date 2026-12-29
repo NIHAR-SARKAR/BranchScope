@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ContextMenu } from './components/ContextMenu';
+import { DialogView } from './components/DialogView';
 import { DetailsPanel } from './components/DetailsPanel';
 import { BASE_LANE_WIDTH, GraphCanvas, MAX_GRAPH_WIDTH } from './components/GraphCanvas';
 import { OperationBanner } from './components/OperationBanner';
@@ -84,6 +85,7 @@ export const App: React.FC = () => {
         <DetailsPanel location={location} />
       </div>
       <ContextMenu />
+      <DialogView />
     </div>
   );
 };

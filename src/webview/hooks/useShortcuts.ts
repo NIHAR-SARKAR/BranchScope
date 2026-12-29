@@ -17,11 +17,16 @@ export function useShortcuts(focusSearch: () => void): void {
 }
 
 function handleKey(e: KeyboardEvent, focusSearch: () => void): boolean {
-  const { selectedHash, comparison, tag, repoState } = useGraphStore.getState();
+  const { selectedHash, comparison, tag, repoState, selection, dialog } = useGraphStore.getState();
+  // An open dialog handles its own keys.
+  if (dialog) return false;
   const ctrl = e.ctrlKey || e.metaKey;
-  const isTyping = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+  const { target } = e;
+  const isWriting = target instanceof HTMLTextAreaElement;
+  const isTyping =
+    isWriting || target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && target.type !== 'checkbox');
 
-  if (ctrl && !e.altKey) {
+  if (ctrl && !e.altKey && !isWriting) {
     switch (e.key.toLowerCase()) {
       case 'f':
         focusSearch();
@@ -46,7 +51,7 @@ function handleKey(e: KeyboardEvent, focusSearch: () => void): boolean {
       return true;
     case 'ArrowUp':
     case 'ArrowDown':
-      if (!selectedHash || comparison) return false;
+      if (!selectedHash || comparison || selection.length > 1) return false;
       if (ctrl) selectRelative(e.key === 'ArrowUp' ? 'child' : 'parent', e.shiftKey);
       else selectAdjacent(e.key === 'ArrowUp' ? -1 : 1);
       return true;

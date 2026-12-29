@@ -1,6 +1,6 @@
 # Plan: TortoiseGit features for BranchScope
 
-Status: **waiting for your approval. No code has been changed.**
+Status: **approved. Release 0.5 is built; 0.6 is next.**
 Date: 2026-12-29. Based on BranchScope 0.4.0 and the TortoiseGit manual (2.18; the newest release is 2.19.3).
 
 **How to review:** read section 1, answer the questions in section 2, then change any `[x]` to `[ ]` in section 4 for a feature you don't want (or the other way round). Everything else is explanation.
@@ -105,7 +105,7 @@ TortoiseGit opens a separate window for each task. In VS Code everything stays i
 
 Size: **S** small, **M** medium, **L** large. "Today" is what 0.4.0 can do.
 
-### Release 0.5: commit and resolve
+### Release 0.5: commit and resolve (built)
 
 | Build | Feature | Today | How it works in VS Code | Size |
 |---|---|---|---|---|

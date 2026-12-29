@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import type {
   ChangedFile,
+  DialogSpec,
+  DialogState,
+  DialogValues,
   DiffStats,
   GitCommit,
   GitCommitDetail,
@@ -9,6 +12,7 @@ import type {
   RepoState,
   TagDetail,
   UiState,
+  WorkingTree,
 } from '../../shared/messages';
 import type { SearchScope } from '../utils/search';
 
@@ -17,6 +21,23 @@ export interface Comparison {
   to: string;
   stats: DiffStats;
   files: ChangedFile[];
+}
+
+/** What has been entered in the commit panel. */
+export interface CommitForm {
+  message: string;
+  amend: boolean;
+  signOff: boolean;
+  newBranch: string;
+  author: string;
+  date: string;
+}
+
+export interface OpenDialog {
+  id: number;
+  spec: DialogSpec;
+  values: DialogValues;
+  state: DialogState;
 }
 
 export interface GraphState {
@@ -42,10 +63,16 @@ export interface GraphState {
   searchScope: SearchScope;
   fileMatches: { text: string; hashes: Set<string> } | null;
 
+  /** The row selected last, whose details are shown. */
   selectedHash: string | null;
+  /** All selected rows, including `selectedHash`. */
+  selection: string[];
   detail: GitCommitDetail | null;
   comparison: Comparison | null;
   tag: TagDetail | null;
+  workingTree: WorkingTree | null;
+  commitForm: CommitForm;
+  dialog: OpenDialog | null;
   /** Files left to review in the commit or comparison with this key. */
   review: { key: string; remaining: Set<string> } | null;
   /** Branches and tags that include a commit, by hash. */
@@ -54,6 +81,8 @@ export interface GraphState {
   scrollTarget: { hash: string } | null;
   zoom: number;
 }
+
+export const emptyForm: CommitForm = { message: '', amend: false, signOff: false, newBranch: '', author: '', date: '' };
 
 export const initialState: GraphState = {
   settings: {
@@ -74,6 +103,7 @@ export const initialState: GraphState = {
     muteUnreachableCommits: false,
     renderMarkdown: true,
     renderEmoji: true,
+    alwaysSignOff: false,
     issueLinks: [],
     branchPatterns: [],
   },
@@ -103,9 +133,13 @@ export const initialState: GraphState = {
   searchScope: 'message',
   fileMatches: null,
   selectedHash: null,
+  selection: [],
   detail: null,
   comparison: null,
   tag: null,
+  workingTree: null,
+  commitForm: emptyForm,
+  dialog: null,
   review: null,
   containing: new Map(),
   scrollTarget: null,

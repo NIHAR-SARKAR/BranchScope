@@ -1,7 +1,15 @@
 import { randomBytes } from 'crypto';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { compareWithWorkingFile, openFileAtRevision, openFileDiff, openWorkingFile } from './diffProvider';
+import { Dialogs } from './dialogs';
+import {
+  compareWithWorkingFile,
+  openFileAtRevision,
+  openFileDiff,
+  openMergeEditor,
+  openWorkingFile,
+  openWorkingTreeDiff,
+} from './diffProvider';
 import { GitClient } from './git/gitClient';
 import { Operations, openCommitOnRemote } from './operations';
 import { RepoWatcher } from './repoWatcher';
@@ -15,9 +23,14 @@ interface Session {
   operations: Operations;
   watcher?: RepoWatcher;
   refsSignature?: string;
+  /** Counts reads of the uncommitted changes, so that a slow one never replaces a newer one. */
+  workingTreeReads: number;
 }
 
 const UI_STATE_KEY = 'uiState';
+const MAX_RECENT_MESSAGES = 20;
+const messagesKey = (root: string) => `messages:${root}`;
+const draftKey = (root: string) => `draft:${root}`;
 
 export const PANEL_TYPE = 'branchscope';
 
@@ -28,6 +41,7 @@ export class GraphPanel implements vscode.Disposable {
   private ready = false;
   private disposed = false;
   private readonly reviews: Reviews;
+  private readonly dialogs = new Dialogs((message) => this.post(message));
   /** Commit or comparison to open once the graph is ready. */
   private toOpen: { from?: string; to: string } | undefined;
 
@@ -56,11 +70,13 @@ export class GraphPanel implements vscode.Disposable {
       this.panel.webview.onDidReceiveMessage((message: WebToExtMessage) => this.receive(message)),
       this.panel.onDidDispose(() => {
         this.disposed = true;
+        this.dialogs.close();
         this.session.watcher?.dispose();
         this.disposables.forEach((d) => d.dispose());
         onDispose();
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration('git.alwaysSignOff')) this.post({ type: 'settings', payload: readGraphSettings() });
         if (!e.affectsConfiguration('branchscope')) return;
         this.post({ type: 'settings', payload: readGraphSettings() });
         if (affectsHistory(e)) this.refresh();
@@ -98,6 +114,7 @@ export class GraphPanel implements vscode.Disposable {
     this.filePath = filePath;
     this.addRepo(root);
     if (!samePath(root, this.session.git.root)) {
+      this.dialogs.close();
       this.session.watcher?.dispose();
       this.session = this.createSession(root);
     }
@@ -115,7 +132,14 @@ export class GraphPanel implements vscode.Disposable {
 
   private createSession(root: string): Session {
     const git = new GitClient(root);
-    const session: Session = { git, operations: new Operations(git, () => this.refresh()) };
+    const operations = new Operations(git, {
+      onFinished: () => this.refresh(),
+      onFilesChanged: () => void this.sendStatus(session),
+      onCommitted: (message) => void this.committed(root, message),
+      ask: (dialog) => this.dialogs.ask(dialog),
+      open: (hash) => this.open({ to: hash }),
+    });
+    const session: Session = { git, operations, workingTreeReads: 0 };
     this.updateWatcher(session);
     return session;
   }
@@ -124,6 +148,32 @@ export class GraphPanel implements vscode.Disposable {
     session.watcher?.dispose();
     const enabled = vscode.workspace.getConfiguration('branchscope').get('autoRefresh', true);
     session.watcher = enabled ? new RepoWatcher(session.git, () => void this.repoChanged(session)) : undefined;
+  }
+
+  /** Updates the branches and the number of uncommitted changes, which makes the graph read those again. */
+  private async sendStatus(session: Session): Promise<void> {
+    try {
+      const repoState = await session.git.getRepoState();
+      if (session === this.session) this.post({ type: 'repoState', payload: repoState });
+    } catch {
+      // The repository can be briefly unreadable while git is writing; the next change retries.
+    }
+  }
+
+  private async sendWorkingTree(session: Session): Promise<void> {
+    const read = ++session.workingTreeReads;
+    const workingTree = await session.git.getWorkingTree();
+    if (session !== this.session || read !== session.workingTreeReads) return;
+    const recentMessages = this.context.globalState.get<string[]>(messagesKey(session.git.root), []);
+    this.post({ type: 'workingTree', payload: { ...workingTree, recentMessages } });
+  }
+
+  private async committed(root: string, message: string): Promise<void> {
+    this.post({ type: 'committed' });
+    const { globalState, workspaceState } = this.context;
+    const recent = globalState.get<string[]>(messagesKey(root), []).filter((m) => m !== message);
+    await globalState.update(messagesKey(root), [message, ...recent].slice(0, MAX_RECENT_MESSAGES));
+    await workspaceState.update(draftKey(root), undefined);
   }
 
   /** Reloads the graph only if history moved; otherwise just updates the status. */
@@ -136,7 +186,7 @@ export class GraphPanel implements vscode.Disposable {
         session.refsSignature = signature;
         this.refresh();
       } else {
-        this.post({ type: 'repoState', payload: await session.git.getRepoState() });
+        await this.sendStatus(session);
       }
     } catch {
       // The repository can be briefly unreadable while git is writing; the next change retries.
@@ -162,7 +212,12 @@ export class GraphPanel implements vscode.Disposable {
   private sendRepoInfo(): void {
     this.post({
       type: 'repoInfo',
-      payload: { root: this.session.git.root, repos: this.repos, filePath: this.filePath },
+      payload: {
+        root: this.session.git.root,
+        repos: this.repos,
+        filePath: this.filePath,
+        draft: this.context.workspaceState.get(draftKey(this.session.git.root), ''),
+      },
     });
   }
 
@@ -175,6 +230,7 @@ export class GraphPanel implements vscode.Disposable {
   }
 
   private async handle(message: WebToExtMessage, session: Session): Promise<void> {
+    if (this.dialogs.handle(message)) return;
     const { git } = session;
     switch (message.type) {
       case 'ready':
@@ -183,6 +239,7 @@ export class GraphPanel implements vscode.Disposable {
         this.post({ type: 'uiState', payload: this.context.globalState.get<Partial<UiState>>(UI_STATE_KEY, {}) });
         this.sendRepoInfo();
         if (this.toOpen) this.open(this.toOpen);
+        this.dialogs.show();
         return;
 
       case 'selectRepo': {
@@ -228,6 +285,32 @@ export class GraphPanel implements vscode.Disposable {
 
       case 'openFileDiff':
         await openFileDiff(git.root, message.payload.from, message.payload.to, message.payload.file);
+        return;
+
+      case 'requestWorkingTree':
+        await this.sendWorkingTree(session);
+        return;
+
+      case 'openWorkingTreeDiff':
+        await openWorkingTreeDiff(git.root, message.payload.file, message.payload.staged);
+        return;
+
+      case 'stageLines': {
+        const { canStageLines } = await openWorkingTreeDiff(git.root, message.payload.file, false);
+        void vscode.window.showInformationMessage(
+          canStageLines
+            ? 'BranchScope: Select lines on the right side, then right-click and choose "Stage Selected Ranges".'
+            : 'BranchScope: Staging single lines needs VS Code\'s built-in Git extension, which is disabled for this repository.'
+        );
+        return;
+      }
+
+      case 'openMergeEditor':
+        await openMergeEditor(git.root, message.payload.path);
+        return;
+
+      case 'saveDraft':
+        await this.context.workspaceState.update(draftKey(message.payload.root), message.payload.message || undefined);
         return;
 
       case 'requestContaining': {

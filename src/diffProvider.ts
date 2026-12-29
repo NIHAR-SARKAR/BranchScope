@@ -1,14 +1,18 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { GitClient } from './git/gitClient';
+import { getGitApi } from './repositories';
 import { UNCOMMITTED, type ChangedFile } from './shared/messages';
 
 const SCHEME = 'branchscope';
 
 interface Source {
   root: string;
+  /** Empty for the staging area. */
   ref: string;
   path: string;
+  /** Makes the address unique, because VS Code keeps showing what it has read before. */
+  time?: number;
 }
 
 /** Serves file contents at a given commit to VS Code's diff editor. */
@@ -42,6 +46,37 @@ export async function openFileDiff(root: string, from: string | undefined, to: s
       : contentUri(file.path, file.status !== 'D' ? { root, ref: file.revision ?? to, path: file.path } : undefined);
   const toName = to === UNCOMMITTED ? 'Working Tree' : to.slice(0, 7);
   await showDiff(left, right, file.path, from ? `${from.slice(0, 7)} ↔ ${toName}` : toName);
+}
+
+/**
+ * Compares the staging area with the working file, or with the last commit.
+ * Single lines can be staged and unstaged in it when VS Code's Git extension is enabled.
+ */
+export async function openWorkingTreeDiff(root: string, file: ChangedFile, staged: boolean): Promise<{ canStageLines: boolean }> {
+  const uri = workingFile(root, file.path);
+  const api = await getGitApi();
+  const canStageLines = !!api?.getRepository(uri);
+  const at = (filePath: string, ref: '' | 'HEAD') =>
+    canStageLines
+      ? api!.toGitUri(workingFile(root, filePath), ref || (staged ? '' : '~'))
+      : contentUri(filePath, { root, ref, path: filePath, time: Date.now() });
+
+  if (file.status === 'U') {
+    await openWorkingFile(root, file.path);
+  } else if (staged) {
+    const left = file.status === 'A' ? contentUri(file.path) : at(file.oldPath ?? file.path, 'HEAD');
+    await showDiff(left, file.status === 'D' ? contentUri(file.path) : at(file.path, ''), file.path, 'Staged');
+  } else {
+    await showDiff(at(file.oldPath ?? file.path, ''), file.status === 'D' ? contentUri(file.path) : uri, file.path, 'Not Staged');
+  }
+  return { canStageLines };
+}
+
+export async function openMergeEditor(root: string, filePath: string): Promise<void> {
+  const uri = workingFile(root, filePath);
+  // The merge editor belongs to VS Code's Git extension; the plain editor also offers to accept a side.
+  if ((await getGitApi())?.getRepository(uri)) await vscode.commands.executeCommand('git.openMergeEditor', uri);
+  else await openWorkingFile(root, filePath);
 }
 
 export async function compareWithWorkingFile(root: string, hash: string, filePath: string): Promise<void> {

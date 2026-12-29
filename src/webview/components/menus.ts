@@ -1,5 +1,5 @@
 import { UNCOMMITTED, type GitCommit, type GitRef } from '../../shared/messages';
-import { compareCommits, post, setHiddenRefs } from '../controller';
+import { clearSelection, compareCommits, getSelectedRows, post, selectCommit, setHiddenRefs } from '../controller';
 import { useGraphStore } from '../store/graphStore';
 import type { MenuItem } from './ContextMenu';
 
@@ -12,13 +12,29 @@ const copy = (label: string, text: string): MenuItem => ({
 
 /** Menu of a row, which can be a commit, a stash or the uncommitted changes. */
 export function rowMenu(row: GitCommit): MenuItem[] {
+  const { selection } = useGraphStore.getState();
+  if (selection.length > 1 && selection.includes(row.hash)) return selectionMenu();
   if (row.hash === UNCOMMITTED) return [...uncommittedMenu(), ...compareMenu(row)];
   if (row.stash) return [...stashMenu(row), ...compareMenu(row)];
   return commitMenu(row);
 }
 
+/** Actions on several selected commits. */
+export function selectionMenu(): MenuItem[] {
+  const rows = getSelectedRows();
+  const commits = rows.filter((r) => r.hash !== UNCOMMITTED);
+  return [
+    { label: 'Compare Oldest with Newest', action: () => compareCommits(rows[rows.length - 1].hash, rows[0].hash) },
+    copy('Copy Hashes', commits.map((r) => r.hash).join('\n')),
+    copy('Copy Messages', commits.map((r) => r.message).join('\n')),
+    'separator',
+    { label: 'Clear Selection', action: clearSelection },
+  ];
+}
+
 function uncommittedMenu(): MenuItem[] {
   return [
+    { label: 'Commit…', action: () => selectCommit(UNCOMMITTED) },
     { label: 'Open Source Control', action: () => post({ type: 'openSourceControl' }) },
     { label: 'Stash Changes…', action: () => post({ type: 'stashChanges' }) },
     'separator',
@@ -59,9 +75,7 @@ function commitMenu({ hash, parents }: GitCommit): MenuItem[] {
     { label: 'Cherry-Pick', action: () => post({ type: 'cherryPick', payload }) },
     { label: 'Revert', action: () => post({ type: 'revert', payload }) },
     'separator',
-    { label: 'Reset Soft…', action: () => post({ type: 'reset', payload: { hash, mode: 'soft' } }) },
-    { label: 'Reset Mixed…', action: () => post({ type: 'reset', payload: { hash, mode: 'mixed' } }) },
-    { label: 'Reset Hard…', danger: true, action: () => post({ type: 'reset', payload: { hash, mode: 'hard' } }) },
+    { label: 'Reset Current Branch to Here…', danger: true, action: () => post({ type: 'reset', payload }) },
     { label: 'Drop Commit…', danger: true, action: () => post({ type: 'dropCommit', payload }) },
     ...compareMenu({ hash } as GitCommit),
     ...(parents[0] || hasChanges ? (['separator'] as MenuItem[]) : []),

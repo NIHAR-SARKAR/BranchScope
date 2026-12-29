@@ -28,6 +28,13 @@
 - Clickable links and issue numbers, emoji shortcodes, and basic Markdown in messages
 - Signature status and annotated tag details
 
+### ✍️ Commit & Resolve
+- Stage, unstage, and commit right beside the graph, sharing the staging area with Source Control
+- Amend, sign off, commit to a new branch, or commit and push in one step
+- Stage single lines through VS Code's diff editor; discard or ignore single files
+- Conflicts show **branch names** instead of "ours" and "theirs", with one click to keep a side or open the merge editor
+- Recent messages at hand, and unfinished ones are kept
+
 ### 🔍 Search & Filter
 - Search loaded commits by **message, author, hash, or changed file**
 - Sidebar with branches, tags, and stashes; hide branches or define your own filters such as `feature/*`
@@ -38,8 +45,9 @@
 - **Branches:** checkout, merge, rebase, rename, delete (also on the remote), push, pull, create pull request
 - **Tags:** view, push, delete (also on the remote)
 - **Stashes:** create, apply, pop, drop, turn into a branch
-- **Uncommitted changes:** stash, discard, delete untracked files
+- **Uncommitted changes:** commit, stash, discard, delete untracked files after a preview
 - **Remotes:** fetch, pull, push, add, edit, and remove remotes
+- One dialog per action with all its options, showing the exact Git command before it runs
 - Continue, skip, or abort when an operation stops on conflicts
 - Actions that can lose work ask for confirmation first
 
@@ -90,7 +98,9 @@ npm run build
 
 ### Navigate the Graph
 - **Click** a commit to view its details, **double-click** a commit or branch label to check it out
-- **Shift/Ctrl/Cmd+click** a second commit to compare the two
+- **Ctrl/Cmd+click** a second commit to compare the two, or select more; **Shift+click** selects a range
+- Click **Uncommitted changes** or the Commit button to stage and commit
+- **Right-click** Fetch, Pull, or Push in the toolbar for their options
 - **Right-click** commits, branches, tags, stashes, uncommitted changes, files, or the column header for all actions
 - **Ctrl/Cmd+scroll** to zoom, **middle-drag** to pan a wide graph
 - **⋯** in the toolbar has columns, details position, zoom, and remotes
@@ -105,7 +115,8 @@ npm run build
 | `Ctrl/Cmd+S`, `Ctrl/Cmd+Shift+S` | Next / previous stash |
 | `↑` / `↓` | Commit above / below |
 | `Ctrl/Cmd+↑` / `↓` | Child / parent on the same branch; add `Shift` for the other branch of a merge |
-| `Esc` | Close the details |
+| `Ctrl/Cmd+Enter` | Commit, while writing the message; confirm a dialog |
+| `Esc` | Close the details or a dialog |
 
 ---
 

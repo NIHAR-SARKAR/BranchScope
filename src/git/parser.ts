@@ -1,5 +1,6 @@
 import type {
   ChangedFile,
+  ConflictFile,
   DiffStats,
   FileStatus,
   GitBranch,
@@ -212,4 +213,16 @@ export function parseStatus(output: string): { changes: number; conflicts: numbe
     if (/[RC]/.test(code)) i++;
   }
   return { changes, conflicts };
+}
+
+/** Reads `git ls-files --unmerged -z`: one entry per version (1 base, 2 ours, 3 theirs) of each conflicted file. */
+export function parseUnmerged(output: string): ConflictFile[] {
+  const stages = new Map<string, Set<string>>();
+  for (const entry of output.split('\0')) {
+    const match = entry.match(/^\d+ \w+ (\d)\t([^]+)$/);
+    if (!match) continue;
+    const [, stage, path] = match;
+    stages.set(path, (stages.get(path) ?? new Set()).add(stage));
+  }
+  return [...stages].map(([path, found]) => ({ path, oursDeleted: !found.has('2'), theirsDeleted: !found.has('3') }));
 }

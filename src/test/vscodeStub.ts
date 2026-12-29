@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+
 /** Stands in for the parts of VS Code that `Operations` uses, with scripted answers to prompts. */
 type Answer = string | undefined;
 
@@ -15,6 +17,22 @@ function answer(prompt: string): Answer {
 }
 
 export const ProgressLocation = { Notification: 15, Window: 10 };
+
+export const Uri = { file: (fsPath: string) => ({ fsPath }) };
+
+/** When false, deleting to the recycle bin fails, as on systems without one. */
+export const trash = { available: true, received: [] as string[] };
+
+export const workspace = {
+  getConfiguration: () => ({ get: (_name: string, fallback: unknown) => fallback }),
+  fs: {
+    delete: async ({ fsPath }: { fsPath: string }, { useTrash }: { useTrash: boolean }) => {
+      if (useTrash && !trash.available) throw new Error('No recycle bin.');
+      if (useTrash) trash.received.push(fsPath);
+      fs.rmSync(fsPath, { recursive: true });
+    },
+  },
+};
 
 export const window = {
   showInputBox: async (options: { prompt: string }) => answer(options.prompt),

@@ -17,7 +17,7 @@ export const css = `
 }
 * { box-sizing: border-box; }
 body { background: var(--bg); color: var(--fg); font-family: var(--vscode-font-family); font-size: 13px; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 :focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
@@ -27,6 +27,9 @@ a:hover { text-decoration: underline; }
 .muted { color: var(--muted); }
 .added { color: var(--added); }
 .deleted { color: var(--deleted); }
+.modified { color: var(--modified); }
+.hint { display: block; color: var(--muted); font-size: 11px; line-height: 1.35; }
+input[type=checkbox], input[type=radio] { flex-shrink: 0; margin: 0; accent-color: var(--vscode-button-background); cursor: pointer; }
 code { font-family: var(--mono); font-size: 0.92em; padding: 0 4px; border-radius: 4px; background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.18)); }
 
 .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
@@ -39,9 +42,33 @@ code { font-family: var(--mono); font-size: 0.92em; padding: 0 4px; border-radiu
 .icon-button.active { background: var(--vscode-inputOption-activeBackground, var(--selected)); color: var(--vscode-inputOption-activeForeground, var(--fg)); }
 .icon-button:disabled { opacity: 0.4; cursor: default; }
 .count { min-width: 16px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 16px; text-align: center; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-.button { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; cursor: pointer; background: var(--vscode-button-secondaryBackground, var(--selected)); color: var(--vscode-button-secondaryForeground, var(--fg)); }
-.button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.button { height: 26px; padding: 0 12px; border: 1px solid var(--vscode-button-border, var(--border)); border-radius: 6px; cursor: pointer; background: var(--vscode-button-secondaryBackground, var(--selected)); color: var(--vscode-button-secondaryForeground, var(--fg)); }
+.button.primary { border-color: transparent; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .button:disabled { opacity: 0.5; cursor: default; }
+
+.button.danger { background: var(--vscode-statusBarItem-errorBackground, #c72e2e); color: var(--vscode-statusBarItem-errorForeground, #fff); }
+.input { width: 100%; min-height: 28px; padding: 4px 8px; border: 1px solid var(--vscode-input-border, var(--border)); border-radius: 6px; outline: 0; background: var(--vscode-input-background); color: var(--vscode-input-foreground); }
+.input:focus { border-color: var(--accent); }
+.input::placeholder { color: var(--vscode-input-placeholderForeground, var(--muted)); }
+select.input { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
+textarea.input { display: block; resize: vertical; line-height: 1.4; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.check { display: flex; align-items: flex-start; gap: 7px; cursor: pointer; line-height: 1.35; }
+.check input { margin-top: 2px; }
+.note { padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 1.4; }
+.note.warning { background: var(--vscode-inputValidation-warningBackground, rgba(200, 150, 0, 0.2)); }
+.note.error { background: var(--vscode-inputValidation-errorBackground, rgba(200, 0, 0, 0.2)); }
+
+.dialog-backdrop { position: fixed; inset: 0; z-index: 90; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 12px 12px; background: rgba(0, 0, 0, 0.35); }
+.dialog { display: flex; flex-direction: column; width: 460px; max-width: 100%; max-height: 100%; border: 1px solid var(--vscode-widget-border, var(--border)); border-radius: 10px; background: var(--vscode-editorWidget-background, var(--surface)); color: var(--vscode-editorWidget-foreground, var(--fg)); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4); }
+.dialog h2 { margin: 0; padding: 16px 18px 10px; font-size: 15px; overflow-wrap: anywhere; }
+.dialog-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 18px; overflow-y: auto; }
+.dialog-body > * { flex-shrink: 0; }
+.dialog fieldset { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; }
+.dialog legend { padding: 0 0 6px; font-size: 12px; }
+.dialog-list { max-height: 180px; overflow: auto; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-family: var(--mono); font-size: 12px; line-height: 1.6; white-space: nowrap; }
+.command { display: block; padding: 7px 10px; border-radius: 6px; font-size: 11px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; user-select: text; }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 16px; }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
 .toolbar .group { display: flex; align-items: center; gap: 2px; }
@@ -137,6 +164,16 @@ code { font-family: var(--mono); font-size: 0.92em; padding: 0 4px; border-radiu
 .status-R, .status-C { color: var(--renamed); }
 .bar { height: 4px; margin: 6px 0 10px; border-radius: 2px; background: var(--border); overflow: hidden; }
 .bar > div { height: 100%; background: var(--added); transition: width 0.2s; }
+
+.commit-form { display: flex; flex-direction: column; gap: 8px; }
+.commit-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; }
+.commit-options .icon-button { height: 22px; padding: 0 2px; }
+.commit-more { display: flex; flex-direction: column; gap: 8px; }
+.folder-name { font-size: 11px; }
+.conflict { margin-bottom: 8px; }
+.conflict .hint, .conflict-actions { padding-left: 20px; }
+.conflict-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.conflict-actions .chip { max-width: 180px; }
 
 .menu { position: fixed; z-index: 100; min-width: 200px; max-height: 100vh; overflow-y: auto; padding: 4px; border: 1px solid var(--vscode-menu-border, var(--border)); border-radius: 8px; background: var(--vscode-menu-background, var(--surface)); color: var(--vscode-menu-foreground, var(--fg)); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
 .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 26px; padding: 0 12px 0 8px; border: 0; border-radius: 5px; background: transparent; text-align: left; cursor: pointer; white-space: nowrap; }

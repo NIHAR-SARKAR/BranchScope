@@ -1,0 +1,345 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { UNCOMMITTED } from '../shared/messages';
+import type {
+  ChangedFile,
+  CommitOrder,
+  DiffStats,
+  GitCommit,
+  GitCommitDetail,
+  GitOperation,
+  GitRef,
+  GitStash,
+  LogQuery,
+  RepoState,
+  RepoStatus,
+  TagDetail,
+} from '../shared/messages';
+import {
+  DETAIL_FORMAT,
+  REF_FORMAT,
+  STASH_FORMAT,
+  TAG_FORMAT,
+  logFormat,
+  parseChangedFiles,
+  parseCommitHeader,
+  parseGitLog,
+  parseRefs,
+  parseStashes,
+  parseStatus,
+  parseTag,
+  type ParsedRefs,
+} from './parser';
+import { toWebUrl } from './remoteUrl';
+import { runGit, type RunOptions } from './run';
+
+export interface LogOptions {
+  order: CommitOrder;
+  firstParent: boolean;
+  useMailmap: boolean;
+  showTags: boolean;
+  /** Also show commits that only the reflog still knows. */
+  includeReflogs: boolean;
+}
+
+export const defaultLogOptions: LogOptions = {
+  order: 'topo',
+  firstParent: false,
+  useMailmap: true,
+  showTags: true,
+  includeReflogs: false,
+};
+
+const REF_PATTERNS = ['refs/heads', 'refs/remotes', 'refs/tags'];
+
+/** Everything that only reads the repository. */
+export class GitReader {
+  private gitDir?: Promise<string>;
+
+  constructor(readonly root: string) {}
+
+  static async isGitInstalled(): Promise<boolean> {
+    try {
+      await runGit(['--version']);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  static async findRepoRoot(cwd: string): Promise<string> {
+    const out = await runGit(['rev-parse', '--show-toplevel'], { cwd });
+    return path.normalize(out.replace(/\r?\n$/, ''));
+  }
+
+  exec(args: string[], options: Omit<RunOptions, 'cwd'> = {}): Promise<string> {
+    return runGit(args, { ...options, cwd: this.root });
+  }
+
+  // ---- Reading ----
+
+  getGitDir(): Promise<string> {
+    this.gitDir ??= this.exec(['rev-parse', '--absolute-git-dir']).then((out) => path.normalize(out.trim()));
+    return this.gitDir;
+  }
+
+  /** Directory shared by all worktrees, where branches and tags live. */
+  async getCommonDir(): Promise<string> {
+    const out = await this.exec(['rev-parse', '--git-common-dir']);
+    return path.resolve(this.root, out.trim());
+  }
+
+  async getRemotes(): Promise<string[]> {
+    return (await this.exec(['remote'])).split('\n').filter(Boolean);
+  }
+
+  /** Address of the given remote, or of the main one when passed a list or nothing. */
+  async getRemoteUrl(from?: string[] | string): Promise<string | undefined> {
+    const remotes = typeof from === 'string' ? [from] : (from ?? (await this.getRemotes()));
+    const remote = remotes.includes('origin') ? 'origin' : remotes[0];
+    if (!remote) return undefined;
+    return (await this.exec(['remote', 'get-url', remote])).trim() || undefined;
+  }
+
+  async getRefs(remotes?: string[]): Promise<ParsedRefs> {
+    const [out, names] = await Promise.all([
+      this.exec(['for-each-ref', `--format=${REF_FORMAT}`, ...REF_PATTERNS]),
+      remotes ?? this.getRemotes(),
+    ]);
+    return parseRefs(out, names);
+  }
+
+  /** Changes whenever a ref or HEAD moves; used to skip needless reloads. */
+  async getRefsSignature(): Promise<string> {
+    const [refs, head, branch] = await Promise.all([
+      this.exec(['for-each-ref', '--format=%(refname) %(objectname)']),
+      this.getHead(),
+      this.getCurrentBranch(),
+    ]);
+    return `${head}\n${branch}\n${refs}`;
+  }
+
+  async getHead(): Promise<string | undefined> {
+    try {
+      return (await this.exec(['rev-parse', '--verify', '--quiet', 'HEAD'])).trim();
+    } catch {
+      return undefined;
+    }
+  }
+
+  async getCurrentBranch(): Promise<string | undefined> {
+    try {
+      return (await this.exec(['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
+    } catch {
+      return undefined;
+    }
+  }
+
+  async getStatus(): Promise<RepoStatus> {
+    const [head, branch, status, operation] = await Promise.all([
+      this.getHead(),
+      this.getCurrentBranch(),
+      this.exec(['status', '--porcelain', '-z']),
+      this.getOperation(),
+    ]);
+    return { head, branch, operation, ...parseStatus(status) };
+  }
+
+  async getOperation(): Promise<GitOperation | undefined> {
+    const gitDir = await this.getGitDir();
+    const has = (name: string) => fs.existsSync(path.join(gitDir, name));
+    // A rebase also writes CHERRY_PICK_HEAD when it stops, so check it first.
+    if (has('rebase-merge') || has('rebase-apply')) return 'rebase';
+    if (has('MERGE_HEAD')) return 'merge';
+    if (has('CHERRY_PICK_HEAD')) return 'cherry-pick';
+    if (has('REVERT_HEAD')) return 'revert';
+    return undefined;
+  }
+
+  async getRepoState(): Promise<RepoState> {
+    const remotes = await this.getRemotes();
+    const [refs, stashes, status] = await Promise.all([this.getRefs(remotes), this.getStashes(), this.getStatus()]);
+    const remoteUrl = await this.getRemoteUrl(remotes);
+    const webUrl = remoteUrl && toWebUrl(remoteUrl);
+    return { root: this.root, branches: refs.branches, remotes, webUrl, stashes, status };
+  }
+
+  async getLog(
+    query: LogQuery,
+    offset: number,
+    limit: number,
+    options: LogOptions = defaultLogOptions
+  ): Promise<{ commits: GitCommit[]; hasMore: boolean }> {
+    const [refs, head] = await Promise.all([this.getRefs(), this.getHead()]);
+    if (!head && refs.byCommit.size === 0) return { commits: [], hasMore: false };
+
+    const args = [
+      '--literal-pathspecs',
+      'log',
+      '-z',
+      '--no-color',
+      '--no-show-signature',
+      `--${options.order}-order`,
+      `--format=${logFormat(options.useMailmap)}`,
+      ...(options.firstParent ? ['--first-parent'] : []),
+      `--skip=${offset}`,
+      // One extra commit tells whether there is another page.
+      `--max-count=${limit + 1}`,
+    ];
+
+    let input: string | undefined;
+    if (query.filePath) {
+      if (!head) return { commits: [], hasMore: false };
+      args.push('--follow', 'HEAD', '--', query.filePath);
+    } else {
+      const selection = this.selectRefs(query, refs, head, options);
+      if (!selection) return { commits: [], hasMore: false };
+      args.push(...selection.args, '--');
+      input = selection.input;
+    }
+
+    const commits = parseGitLog(await this.exec(args, { input }), refs.byCommit);
+    return { commits: commits.slice(0, limit), hasMore: commits.length > limit };
+  }
+
+  /** Hashes of the shown commits that touch a file whose path contains `text`. */
+  async findCommitsByFile(text: string, query: LogQuery, options = defaultLogOptions): Promise<string[]> {
+    const [refs, head] = await Promise.all([this.getRefs(), this.getHead()]);
+    const selection = this.selectRefs(query, refs, head, options);
+    if (!selection) return [];
+    const pattern = text.replace(/\\/g, '/').replace(/[*?[\]]/g, '\\$&');
+    const out = await this.exec(['log', '--no-show-signature', '--format=%H', ...selection.args, '--', `:(top,icase)*${pattern}*`], {
+      input: selection.input,
+    });
+    return out.split('\n').filter(Boolean);
+  }
+
+  /** Revision arguments for the visible branches, or undefined when nothing is visible. */
+  private selectRefs(
+    query: LogQuery,
+    refs: ParsedRefs,
+    head: string | undefined,
+    options: LogOptions
+  ): { args: string[]; input?: string } | undefined {
+    if (query.hiddenRefs.length === 0) {
+      if (!head && refs.byCommit.size === 0) return undefined;
+      return {
+        args: [
+          '--branches',
+          ...(options.showTags ? ['--tags'] : []),
+          ...(query.showRemotes ? ['--remotes'] : []),
+          ...(options.includeReflogs ? ['--reflog'] : []),
+          ...(head ? ['HEAD'] : []),
+        ],
+      };
+    }
+    // Tags are left out here, otherwise they would keep hidden branches visible.
+    const hidden = new Set(query.hiddenRefs);
+    const visible = refs.branches
+      .filter((b) => !hidden.has(b.fullName) && (query.showRemotes || b.type === 'head'))
+      .map((b) => b.fullName);
+    const detached = !refs.branches.some((b) => b.current);
+    if (head && detached) visible.push('HEAD');
+    if (visible.length === 0) return undefined;
+    // Passed through stdin because a long list would exceed the command line limit.
+    return { args: ['--stdin'], input: visible.join('\n') + '\n' };
+  }
+
+  async getCommitDetail(hash: string, isStash = false): Promise<GitCommitDetail> {
+    const header = parseCommitHeader(
+      await this.exec(['log', '-1', '-z', '--no-color', '--no-show-signature', `--format=${DETAIL_FORMAT}`, hash, '--'])
+    );
+    // Merges are compared with their first parent, i.e. what the merge brought in.
+    const { files, stats } = await this.getChangedFiles(header.parents[0], header.hash);
+    if (isStash && header.parents[2]) {
+      // A stash keeps untracked files in a third parent.
+      const untracked = await this.getChangedFiles(undefined, header.parents[2]);
+      files.push(...untracked.files.map((f) => ({ ...f, revision: header.parents[2] })));
+      stats.files += untracked.stats.files;
+      stats.insertions += untracked.stats.insertions;
+    }
+    return { ...header, stats, changedFiles: files };
+  }
+
+  /**
+   * Files changed between two commits. `to` can be the working tree; without
+   * `from`, everything in `to` counts as added.
+   */
+  async getChangedFiles(from: string | undefined, to: string): Promise<{ files: ChangedFile[]; stats: DiffStats }> {
+    if (to === UNCOMMITTED) return this.getWorkingTreeChanges(from);
+    const run = (format: string) =>
+      this.exec([
+        'diff-tree',
+        '-r',
+        '-z',
+        '-M',
+        '--no-commit-id',
+        '--no-ext-diff',
+        format,
+        ...(from ? [from, to] : ['--root', to]),
+        '--',
+      ]);
+    const [nameStatus, numstat] = await Promise.all([run('--name-status'), run('--numstat')]);
+    return parseChangedFiles(nameStatus, numstat);
+  }
+
+  private async getWorkingTreeChanges(from: string | undefined): Promise<{ files: ChangedFile[]; stats: DiffStats }> {
+    const run = (format: string) =>
+      this.exec(['diff', '-z', '-M', '--no-ext-diff', format, ...(from ? [from] : ['--cached']), '--']);
+    const [nameStatus, numstat, untracked] = await Promise.all([
+      run('--name-status'),
+      run('--numstat'),
+      this.exec(['ls-files', '-z', '--others', '--exclude-standard']),
+    ]);
+    const { files, stats } = parseChangedFiles(nameStatus, numstat);
+    // Conflicted files are listed twice.
+    const unique = [...new Map(files.map((f) => [f.path, f])).values()];
+    for (const path of untracked.split('\0').filter(Boolean)) {
+      unique.push({ path, status: 'U', insertions: 0, deletions: 0 });
+    }
+    return { files: unique, stats: { ...stats, files: unique.length } };
+  }
+
+  /** Branches and tags whose history includes a commit. */
+  async getContaining(hash: string): Promise<{ refs: string[]; inHead: boolean }> {
+    const [refs, inHead] = await Promise.all([
+      this.exec(['for-each-ref', `--contains=${hash}`, '--format=%(refname:short)%00%(symref)', ...REF_PATTERNS]),
+      this.isAncestorOfHead(hash),
+    ]);
+    const names = refs.split('\n').flatMap((line) => {
+      const [name, symref] = line.split('\0');
+      return name && !symref ? [name] : [];
+    });
+    return { refs: names, inHead };
+  }
+
+  async isAncestorOfHead(hash: string): Promise<boolean> {
+    try {
+      await this.exec(['merge-base', '--is-ancestor', hash, 'HEAD']);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Short name of a branch, for messages git writes, or its full name when a tag has the same one. */
+  async getShortName(ref: GitRef): Promise<string> {
+    const name = ref.remote ? `${ref.remote}/${ref.name}` : ref.name;
+    // Prints a warning and the wrong ref, or nothing, when the name is ambiguous.
+    const found = await this.exec(['rev-parse', '--symbolic-full-name', '--verify', '--quiet', name]).catch(() => '');
+    return found.trim() === ref.fullName ? name : ref.fullName;
+  }
+
+  async getTag(name: string): Promise<TagDetail | undefined> {
+    return parseTag(name, await this.exec(['for-each-ref', `--format=${TAG_FORMAT}`, `refs/tags/${name}`]));
+  }
+
+  getFileContent(ref: string, filePath: string): Promise<string> {
+    return this.exec(['show', '--no-ext-diff', `${ref}:${filePath}`]);
+  }
+
+  async getStashes(): Promise<GitStash[]> {
+    // An explicit --date would turn stash@{0} into stash@{<date>}, so rely on list order.
+    return parseStashes(await this.exec(['stash', 'list', '-z', '--no-show-signature', `--format=${STASH_FORMAT}`]));
+  }
+}

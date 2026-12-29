@@ -48,6 +48,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
   const columns = useGraphStore((s) => s.ui.columns);
   const selectedHash = useGraphStore((s) => s.selectedHash);
   const comparison = useGraphStore((s) => s.comparison);
+  const selection = useGraphStore((s) => s.selection);
   const showRemotes = useGraphStore((s) => s.showRemotes);
   const hiddenRefs = useGraphStore((s) => s.hiddenRefs);
   const zoom = useGraphStore((s) => s.zoom);
@@ -89,6 +90,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
     () => (selectedHash ? rows.findIndex((r) => r.hash === selectedHash) : -1),
     [rows, selectedHash]
   );
+  const selected = useMemo(() => new Set(selection), [selection]);
   const reachable = useMemo(
     () => (settings.muteUnreachableCommits && status?.head ? findAncestors(rows, status.head) : null),
     [settings.muteUnreachableCommits, status?.head, rows]
@@ -196,7 +198,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
     const isMuted =
       (settings.muteMergeCommits && row.parents.length > 1) || (reachable && row.hash !== UNCOMMITTED && !reachable.has(row.hash));
     return [
-      row.hash === selectedHash && 'selected',
+      selected.has(row.hash) && 'selected',
       comparison && (row.hash === comparison.from || row.hash === comparison.to) && 'compared',
       matches && !matches.has(row.hash) && 'dimmed',
       isMuted && 'muted-row',

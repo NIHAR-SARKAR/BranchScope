@@ -1,5 +1,6 @@
 import { forwardRef } from 'react';
-import { closeFileHistory, post, refresh, scrollToCommit, setSearch, setZoom, updateUi } from '../controller';
+import { UNCOMMITTED } from '../../shared/messages';
+import { closeFileHistory, post, refresh, scrollToCommit, selectCommit, setSearch, setZoom, updateUi } from '../controller';
 import { Icon, IconButton } from '../icons';
 import { useGraphStore } from '../store/graphStore';
 import type { SearchScope } from '../utils/search';
@@ -101,13 +102,16 @@ export const Toolbar = forwardRef<HTMLInputElement, ToolbarProps>((props, search
       </div>
 
       <div className="group">
+        <IconButton icon="commit" label="Commit" onClick={() => selectCommit(UNCOMMITTED)}>
+          {!!status?.changes && <span className="count">{status.changes}</span>}
+        </IconButton>
         {hasRemote && (
           <>
-            <IconButton icon="fetch" label="Fetch from All Remotes" onClick={() => post({ type: 'fetch' })} />
-            <IconButton icon="pull" label="Pull" onClick={() => post({ type: 'pull' })}>
+            <IconButton icon="fetch" label="Fetch from All Remotes (right-click for options)" onClick={() => post({ type: 'fetch' })} onContextMenu={(e) => showMenu(e, remoteMenu())} />
+            <IconButton icon="pull" label="Pull (right-click for options)" onClick={() => post({ type: 'pull' })} onContextMenu={(e) => showMenu(e, remoteMenu())}>
               {!!current?.behind && <span className="count">{current.behind}</span>}
             </IconButton>
-            <IconButton icon="push" label="Push" onClick={() => post({ type: 'push' })}>
+            <IconButton icon="push" label="Push (right-click for options)" onClick={() => post({ type: 'push' })} onContextMenu={(e) => showMenu(e, remoteMenu())}>
               {!!current?.ahead && <span className="count">{current.ahead}</span>}
             </IconButton>
           </>
@@ -129,9 +133,34 @@ export function columnMenu(): MenuItem[] {
   }));
 }
 
-function viewMenu(onFitWidth: () => void): MenuItem[] {
-  const { ui, zoom } = useGraphStore.getState();
+/** Fetch, pull and push with a dialog for their options. */
+function remoteMenu(): MenuItem[] {
+  const { repoState } = useGraphStore.getState();
+  const branch = repoState?.status.branch;
+  if (!repoState?.remotes.length) return [];
   return [
+    { label: 'Fetch…', action: () => post({ type: 'fetchWithOptions' }) },
+    ...(branch
+      ? [
+          { label: 'Pull…', action: () => post({ type: 'pullWithOptions' }) },
+          { label: 'Push…', action: () => post({ type: 'pushBranch', payload: { name: branch } }) },
+        ]
+      : []),
+  ];
+}
+
+function viewMenu(onFitWidth: () => void): MenuItem[] {
+  const { ui, zoom, repoState } = useGraphStore.getState();
+  const remoteItems = remoteMenu();
+  return [
+    ...(remoteItems.length ? [...remoteItems, 'separator' as const] : []),
+    ...(repoState?.status.changes
+      ? [
+          { label: 'Stash Changes…', action: () => post({ type: 'stashChanges' as const }) },
+          { label: 'Delete Untracked Files…', danger: true, action: () => post({ type: 'cleanUntracked' as const }) },
+          'separator' as const,
+        ]
+      : []),
     ...columnMenu(),
     'separator',
     { label: 'Details on the Right', checked: ui.detailsLocation === 'right', action: () => updateUi({ detailsLocation: 'right' }) },

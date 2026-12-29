@@ -4,8 +4,14 @@ import { GitClient } from './git/gitClient';
 import type { RepoEntry } from './shared/messages';
 
 /** The part of the built-in Git extension's API used here. */
+interface GitApi {
+  repositories: { rootUri: vscode.Uri }[];
+  getRepository(uri: vscode.Uri): object | null;
+  /** Address of a file at a commit, or in the staging area when `ref` is `~` or empty. */
+  toGitUri(uri: vscode.Uri, ref: string): vscode.Uri;
+}
 interface GitExtension {
-  getAPI(version: 1): { repositories: { rootUri: vscode.Uri }[] };
+  getAPI(version: 1): GitApi;
 }
 
 export function samePath(a: string, b: string): boolean {
@@ -39,14 +45,16 @@ export async function findRoot(directory: string): Promise<string | undefined> {
   }
 }
 
-async function builtInGitRoots(): Promise<string[]> {
+/** Undefined when the built-in Git extension is disabled. */
+export async function getGitApi(): Promise<GitApi | undefined> {
   try {
     const extension = vscode.extensions.getExtension<GitExtension>('vscode.git');
-    if (!extension) return [];
-    const api = (extension.isActive ? extension.exports : await extension.activate()).getAPI(1);
-    return api.repositories.map((r) => path.normalize(r.rootUri.fsPath));
+    return extension && (extension.isActive ? extension.exports : await extension.activate()).getAPI(1);
   } catch {
-    // The built-in Git extension is disabled.
-    return [];
+    return undefined;
   }
+}
+
+async function builtInGitRoots(): Promise<string[]> {
+  return ((await getGitApi())?.repositories ?? []).map((r) => path.normalize(r.rootUri.fsPath));
 }

@@ -1,12 +1,14 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { DiffContentProvider } from './diffProvider';
-import { GitClient, setGitPath } from './git/gitClient';
+import { GitClient } from './git/gitClient';
+import { setGitPath } from './git/run';
 import { GraphPanel, PANEL_TYPE } from './graphPanel';
 import type { Operations } from './operations';
 import { discoverRepositories, findRoot } from './repositories';
 import { Reviews } from './reviews';
 import { configuredGitPaths } from './settings';
+import { UNCOMMITTED } from './shared/messages';
 import { BranchScopeLauncherProvider } from './views/branchScopeView';
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -126,12 +128,14 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.commands.executeCommand('workbench.action.openSettings', 'branchscope')
     ),
     command('branchscope.showFileHistory', showFileHistory),
-    command('branchscope.addTag', withOperations((o) => o.addTag('HEAD'))),
-    command('branchscope.deleteTag', withOperations((o) => o.pickAndDeleteTag())),
-    command('branchscope.fetch', withOperations((o) => o.fetch())),
-    command('branchscope.pull', withOperations((o) => o.pull())),
-    command('branchscope.push', withOperations((o) => o.push())),
-    command('branchscope.manageRemotes', withOperations((o) => o.manageRemotes())),
+    command('branchscope.addTag', withOperations((o) => o.tagsAndStashes.addTag('HEAD'))),
+    command('branchscope.deleteTag', withOperations((o) => o.tagsAndStashes.pickAndDeleteTag())),
+    command('branchscope.commit', withPanel((p) => p.open({ to: UNCOMMITTED }))),
+    command('branchscope.fetch', withOperations((o) => o.remotes.fetch())),
+    command('branchscope.pull', withOperations((o) => o.remotes.pull())),
+    command('branchscope.push', withOperations((o) => o.remotes.push())),
+    command('branchscope.stash', withOperations((o) => o.tagsAndStashes.stashChanges())),
+    command('branchscope.manageRemotes', withOperations((o) => o.remotes.manage())),
     command('branchscope.resumeReview', resumeReview),
     command('branchscope.endAllReviews', async () => {
       await reviews.endAll();

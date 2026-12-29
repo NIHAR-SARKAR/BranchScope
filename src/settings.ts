@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { LogOptions } from './git/gitClient';
+import type { LogOptions } from './git/gitReader';
 import type { GraphSettings } from './shared/messages';
 
 const config = () => vscode.workspace.getConfiguration('branchscope');
@@ -26,6 +26,7 @@ export function readGraphSettings(): GraphSettings {
     muteUnreachableCommits: c.get('muteUnreachableCommits', false),
     renderMarkdown: c.get('renderMarkdown', true),
     renderEmoji: c.get('renderEmoji', true),
+    alwaysSignOff: vscode.workspace.getConfiguration('git').get('alwaysSignOff', false),
     issueLinks: c.get('issueLinks', []),
     branchPatterns: c.get('branchPatterns', []),
   };

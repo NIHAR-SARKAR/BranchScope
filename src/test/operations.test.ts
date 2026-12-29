@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Operations, refNameError } from '../operations';
+import { Operations } from '../operations';
+import { refNameError } from '../operations/runner';
+import { UNCOMMITTED } from '../shared/messages';
+import { FakeHost } from './fakeHost';
 import { TestRepo } from './testRepo';
 import { resetPrompts, shown } from './vscodeStub';
 
@@ -7,26 +10,26 @@ describe('operations', () => {
   let repo: TestRepo;
   let operations: Operations;
   let base: string;
-  let refreshes: number;
+  let host: FakeHost;
 
   beforeEach(() => {
     repo = new TestRepo();
     base = repo.commit('a.txt', 'base\n', 'base');
-    refreshes = 0;
-    operations = new Operations(repo.client, () => refreshes++);
+    host = new FakeHost();
+    operations = new Operations(repo.client, host);
     resetPrompts();
   });
   afterEach(() => repo.dispose());
 
   it('resets hard only after confirmation, and warns about uncommitted work', async () => {
     repo.write('a.txt', 'precious\n');
-    await operations.handle({ type: 'reset', payload: { hash: base, mode: 'hard' } });
-    expect(shown).toHaveLength(1);
+    await operations.handle({ type: 'reset', payload: { hash: base } });
     expect(repo.read('a.txt')).toBe('precious\n');
-    resetPrompts('Reset Hard');
-    await operations.handle({ type: 'reset', payload: { hash: base, mode: 'hard' } });
+    host.answer({ mode: 'hard' });
+    await operations.handle({ type: 'reset', payload: { hash: base } });
+    expect(host.states.at(-1)).toMatchObject({ command: `git reset --hard ${base.slice(0, 7)} --`, warning: 'Your 1 uncommitted change will be permanently lost.' });
     expect(repo.read('a.txt')).toBe('base\n');
-    expect(refreshes).toBe(1);
+    expect(host.refreshes).toBe(1);
   });
 
   it('drops a stash only after confirmation', async () => {
@@ -40,15 +43,15 @@ describe('operations', () => {
     expect(await repo.client.getStashes()).toHaveLength(0);
   });
 
-  it('creates no tag when any prompt is dismissed', async () => {
-    for (const given of [[], ['v1'], ['v1', 'Annotated']]) {
-      resetPrompts(...given);
-      await operations.addTag('HEAD');
-    }
+  it('creates a tag only with a valid name', async () => {
+    await operations.tagsAndStashes.addTag('HEAD');
+    host.answer({ name: 'not valid' });
+    await operations.tagsAndStashes.addTag('HEAD');
     expect(repo.git('tag')).toBe('');
-    resetPrompts('v1', 'Annotated', 'notes');
-    await operations.addTag('HEAD');
-    expect(repo.git('tag')).toBe('v1');
+    host.answer({ name: 'light' }, { name: 'v1', message: 'First\n\nnotes' });
+    await operations.tagsAndStashes.addTag('HEAD');
+    await operations.tagsAndStashes.addTag('HEAD');
+    expect(repo.git('for-each-ref', '--format=%(refname:short) %(objecttype)', 'refs/tags')).toBe('light commit\nv1 tag');
   });
 
   it('offers the branch before a detached HEAD when checking out a commit', async () => {
@@ -80,7 +83,7 @@ describe('operations', () => {
     const ref = (name: string) => ({ fullName: `refs/heads/${name}`, name, type: 'head' as const });
     const payload = { source: ref('topic'), target: ref('main') };
     await operations.handle({ type: 'combineBranches', payload });
-    expect(refreshes).toBe(0);
+    expect(host.refreshes).toBe(0);
     resetPrompts('Rebase topic onto main');
     await operations.handle({ type: 'combineBranches', payload });
     expect(repo.git('log', '--format=%s', 'topic')).toBe('topic work\nmain work\nbase');
@@ -96,8 +99,10 @@ describe('operations', () => {
     await operations.handle({ type: 'discardChanges' });
     await operations.handle({ type: 'cleanUntracked' });
     await operations.handle({ type: 'dropCommit', payload: { hash: base } });
+    await operations.handle({ type: 'discardFiles', payload: { files: (await repo.client.getWorkingTree()).unstaged } });
     expect([repo.read('a.txt'), repo.read('new.txt')]).toEqual(['precious', 'precious']);
     expect(shown).toHaveLength(3);
+    expect(host.states).toMatchObject([{ list: ['new.txt'], warning: expect.stringContaining('1 item') }]);
   });
 
   it('explains how to go on after conflicts', async () => {
@@ -106,8 +111,9 @@ describe('operations', () => {
     repo.git('checkout', '-q', 'main');
     repo.commit('a.txt', 'main\n', 'main');
     await operations.handle({ type: 'cherryPick', payload: { hash: topic } });
-    expect(shown.at(-1)).toContain('cherry-pick stopped with 1 conflicted file');
-    expect(refreshes).toBe(1);
+    expect(shown.at(-1)).toContain('cherry-pick stopped with 1 conflicted file.');
+    expect(host.opened).toEqual([UNCOMMITTED]);
+    expect(host.refreshes).toBe(1);
   });
 });
 

@@ -48,6 +48,43 @@ export interface ChangedFile {
   deletions: number;
 }
 
+/** A file git could not merge. */
+export interface ConflictFile {
+  path: string;
+  oursDeleted: boolean;
+  theirsDeleted: boolean;
+}
+
+/** Uncommitted changes, as the commit panel shows them. */
+export interface WorkingTree {
+  staged: ChangedFile[];
+  /** Changes that are not staged, including untracked files. */
+  unstaged: ChangedFile[];
+  conflicts: ConflictFile[];
+  /** Names of the two sides of the conflicts, such as branches. */
+  ours: string;
+  theirs: string;
+  /** Full message of the last commit, for amending it. */
+  headMessage: string;
+  /** A remote branch that already contains the last commit. */
+  headPushedTo?: string;
+  /** Message git suggests for the commit, e.g. after a merge. */
+  preparedMessage: string;
+  recentMessages: string[];
+}
+
+export interface CommitOptions {
+  message: string;
+  amend?: boolean;
+  signOff?: boolean;
+  /** Creates this branch and commits there. */
+  newBranch?: string;
+  /** `Name <email>`, when it is not the user. */
+  author?: string;
+  /** Local ISO 8601 date, when it is not now. */
+  date?: string;
+}
+
 export interface DiffStats {
   files: number;
   insertions: number;
@@ -142,6 +179,8 @@ export interface GraphSettings {
   muteUnreachableCommits: boolean;
   renderMarkdown: boolean;
   renderEmoji: boolean;
+  /** VS Code's own setting for adding a sign-off to every commit. */
+  alwaysSignOff: boolean;
   issueLinks: IssueLink[];
   branchPatterns: BranchPattern[];
 }
@@ -155,6 +194,41 @@ export interface UiState {
   columns: Record<ColumnId, { visible: boolean; width: number }>;
 }
 export type ColumnId = 'date' | 'author' | 'hash';
+
+export type DialogValue = string | boolean;
+export type DialogValues = Record<string, DialogValue>;
+
+interface FieldBase {
+  name: string;
+  label: string;
+  hint?: string;
+  /** Shows the field only while another one has one of these values. */
+  when?: { name: string; is: DialogValue[] };
+}
+export type DialogField =
+  | (FieldBase & { kind: 'text'; value: string; placeholder?: string; multiline?: boolean })
+  | (FieldBase & { kind: 'check'; value: boolean })
+  | (FieldBase & { kind: 'radio' | 'select'; value: string; options: { value: string; label: string; hint?: string }[] });
+
+/** A form shown above the graph. */
+export interface DialogSpec {
+  title: string;
+  fields: DialogField[];
+  /** Text of the button that confirms. */
+  action: string;
+}
+
+/** What follows from the values entered so far. */
+export interface DialogState {
+  /** The Git command that would run. */
+  command?: string;
+  /** Prevents confirming. An empty text does so without an explanation. */
+  error?: string;
+  /** What would be lost; also marks the action as dangerous. */
+  warning?: string;
+  /** Files that would be affected. */
+  list?: string[];
+}
 
 export interface TagDetail {
   name: string;
@@ -176,11 +250,17 @@ export interface LogQuery {
 export type ExtToWebMessage =
   | { type: 'settings'; payload: GraphSettings }
   | { type: 'uiState'; payload: Partial<UiState> }
-  | { type: 'repoInfo'; payload: { root: string; repos: RepoEntry[]; filePath?: string } }
+  | { type: 'repoInfo'; payload: { root: string; repos: RepoEntry[]; filePath?: string; draft: string } }
   | { type: 'repoState'; payload: RepoState }
   | { type: 'commits'; payload: { requestId: number; offset: number; commits: GitCommit[]; hasMore: boolean } }
   | { type: 'commitsFailed'; payload: { requestId: number; message: string } }
   | { type: 'commitDetails'; payload: GitCommitDetail }
+  | { type: 'workingTree'; payload: WorkingTree }
+  /** The commit message was used and can be cleared. */
+  | { type: 'committed' }
+  | { type: 'dialog'; payload: { id: number; spec: DialogSpec; state: DialogState } }
+  | { type: 'dialogState'; payload: { id: number; state: DialogState } }
+  | { type: 'dialogClosed'; payload: { id: number } }
   | { type: 'comparison'; payload: { from: string; to: string; stats: DiffStats; files: ChangedFile[] } }
   | { type: 'fileMatches'; payload: { text: string; hashes: string[] } }
   | { type: 'containing'; payload: { hash: string; refs: string[]; inHead: boolean } }
@@ -200,6 +280,19 @@ export type WebToExtMessage =
   | { type: 'requestCommits'; payload: { requestId: number; offset: number; limit: number; query: LogQuery } }
   | { type: 'requestRepoState' }
   | { type: 'requestCommitDetails'; payload: { hash: string; isStash?: boolean } }
+  | { type: 'requestWorkingTree' }
+  | { type: 'stage' | 'unstage' | 'discardFiles'; payload: { files: ChangedFile[] } }
+  | { type: 'openWorkingTreeDiff'; payload: { file: ChangedFile; staged: boolean } }
+  /** Opens a diff in which single lines can be staged. */
+  | { type: 'stageLines'; payload: { file: ChangedFile } }
+  | { type: 'ignore'; payload: { pattern: string } }
+  | { type: 'resolveConflicts'; payload: { files: ConflictFile[]; using: 'ours' | 'theirs' | 'file' } }
+  | { type: 'openMergeEditor'; payload: { path: string } }
+  /** Stages the given files first. */
+  | { type: 'commit'; payload: { options: CommitOptions; stage: ChangedFile[]; push: boolean } }
+  | { type: 'saveDraft'; payload: { root: string; message: string } }
+  | { type: 'dialogChanged' | 'dialogConfirmed'; payload: { id: number; values: DialogValues } }
+  | { type: 'dialogCancelled'; payload: { id: number } }
   | { type: 'requestContaining'; payload: { hash: string } }
   | { type: 'saveUiState'; payload: UiState }
   | { type: 'startReview'; payload: { key: string; files: string[] } }
@@ -218,7 +311,7 @@ export type WebToExtMessage =
   | { type: 'createBranch'; payload: { hash: string } }
   | { type: 'cherryPick'; payload: { hash: string } }
   | { type: 'revert'; payload: { hash: string } }
-  | { type: 'reset'; payload: { hash: string; mode: ResetMode } }
+  | { type: 'reset'; payload: { hash: string } }
   | { type: 'addTag'; payload: { hash: string } }
   | { type: 'mergeCommit' | 'dropCommit'; payload: { hash: string } }
   | { type: 'deleteTag' | 'pushTag' | 'showTag'; payload: { name: string } }
@@ -235,4 +328,5 @@ export type WebToExtMessage =
   | { type: 'deleteBranch'; payload: { name: string } }
   | { type: 'stashApply' | 'stashPop' | 'stashDrop'; payload: { stash: GitStash } }
   | { type: 'fetch' | 'pull' | 'push' }
+  | { type: 'fetchWithOptions' | 'pullWithOptions' }
   | { type: 'continueOperation' | 'skipOperation' | 'abortOperation' };

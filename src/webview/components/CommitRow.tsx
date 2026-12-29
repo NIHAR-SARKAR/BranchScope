@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useState } from 'react';
 import { UNCOMMITTED, type DateFormat, type GitCommit, type GitRef } from '../../shared/messages';
-import { compareCommits, post, selectCommit } from '../controller';
+import { post, selectCommit, selectRange, toggleSelected } from '../controller';
 import { Icon } from '../icons';
 import { useGraphStore } from '../store/graphStore';
 import { formatDate, formatFullDate } from '../utils/dateFormatter';
@@ -38,8 +38,8 @@ export const CommitRow: React.FC<CommitRowProps> = React.memo((props) => {
 
   const onClick = (e: React.MouseEvent) => {
     const { selectedHash } = useGraphStore.getState();
-    const extend = e.shiftKey || e.ctrlKey || e.metaKey;
-    if (extend && selectedHash && selectedHash !== row.hash) compareCommits(selectedHash, row.hash);
+    if (selectedHash && e.shiftKey) selectRange(row.hash);
+    else if (selectedHash && (e.ctrlKey || e.metaKey)) toggleSelected(row.hash);
     else selectCommit(row.hash);
   };
 
@@ -48,7 +48,8 @@ export const CommitRow: React.FC<CommitRowProps> = React.memo((props) => {
       className={`row ${props.state}`}
       style={{ top: props.top, height: props.height, gridTemplateColumns: props.gridTemplateColumns }}
       onClick={onClick}
-      onDoubleClick={() => isCommit && post({ type: 'checkoutCommit', payload: { hash: row.hash } })}
+      onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+      onDoubleClick={(e) => isCommit && !e.shiftKey && !e.ctrlKey && !e.metaKey && post({ type: 'checkoutCommit', payload: { hash: row.hash } })}
       onContextMenu={(e) => showMenu(e, rowMenu(row))}
     >
       <div

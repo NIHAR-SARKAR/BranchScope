@@ -19,25 +19,23 @@ describe('working tree, stashes and history edits', () => {
     repo.write('b.txt', 'changed\n');
     repo.git('add', 'b.txt');
     repo.write('ü new.txt', 'x');
-    const detail = await client.getCommitDetail(UNCOMMITTED);
-    expect(detail.parents).toEqual([second]);
-    expect(detail.changedFiles.map((f) => [f.path, f.status, f.insertions])).toEqual([
+    const changes = await client.getChangedFiles(second, UNCOMMITTED);
+    expect(changes.files.map((f) => [f.path, f.status, f.insertions])).toEqual([
       ['a.txt', 'M', 1],
       ['b.txt', 'M', 1],
       ['ü new.txt', 'U', 0],
     ]);
     const since = await client.getChangedFiles(base, UNCOMMITTED);
     expect(since.files.map((f) => f.status)).toEqual(['M', 'A', 'U']);
-    await client.cleanUntracked();
     await client.reset('HEAD', 'hard');
-    expect((await client.getStatus()).changes).toBe(0);
+    expect((await client.getStatus()).changes).toBe(1);
   });
 
   it('stashes untracked files and turns a stash into a branch', async () => {
     const { client } = repo;
     repo.write('a.txt', 'stashed\n');
     repo.write('new.txt', 'x\n');
-    await client.stashChanges('my work', true);
+    await client.stashChanges({ message: 'my work', includeUntracked: true });
     const [stash] = await client.getStashes();
     expect(stash).toMatchObject({ name: 'stash@{0}', base, message: 'On main: my work' });
     const detail = await client.getCommitDetail(stash.hash, true);

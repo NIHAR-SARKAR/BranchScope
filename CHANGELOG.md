@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+- Commit panel: stage and unstage files, write the message, and commit without leaving the graph. Click "Uncommitted changes" or the new Commit button.
+- Amend, sign-off, commit to a new branch, commit and push, and another author or date.
+- Recent commit messages, and unfinished messages that survive a restart.
+- Stage parts of a file in VS Code's diff editor.
+- Discard, delete or ignore single files. Deleted files go to the recycle bin.
+- Conflict list that names the two branches, to keep one side, open the merge editor, or mark files as resolved.
+- Select several commits with Ctrl/Cmd+click and Shift+click.
+- Dialogs with all options and a preview of the Git command for merge, push, pull, fetch, branch, tag, stash and reset.
+- Squash merges, merges without a commit, fast-forward only, and your own merge message.
+- Pull with rebase, push to another branch name, push all tags, and push a new tag right away.
+- Preview before deleting untracked files, optionally with ignored ones.
+- Commands "Commit..." and "Stash Changes...".
+
+### Changed
+- Shift+click selects a range of commits. Use Ctrl/Cmd+click to compare two commits that are not next to each other.
+- The three reset actions are now one, with a choice in its dialog.
+- Deleting untracked files uses the recycle bin and leaves other repositories inside the folder alone.
+- Pulling asks how to combine the changes when Git has not been told.
+
+### Fixed
+- Merge commits were titled "Merge branch 'refs/heads/name'" instead of "Merge branch 'name'".
+- A comparison could appear after something else had been selected.
+
 ## 0.4.0
 
 ### Added
