@@ -10,6 +10,7 @@ import { OperationBanner } from './components/OperationBanner';
 import { RebaseEditor } from './components/RebaseEditor';
 import { ReflogView } from './components/ReflogView';
 import { Sidebar } from './components/Sidebar';
+import { Tips } from './components/Tips';
 import { Toolbar } from './components/Toolbar';
 import { createMatcher } from '../shared/search';
 import { getSearchError, revealCommit, setZoom } from './controller';
@@ -101,10 +102,11 @@ export const App: React.FC = () => {
         </div>
       )}
       <div className={`main ${location}`}>
-        <div className="center">
+        <main className="center">
           {showSidebar && <Sidebar colors={colors} />}
           {isRebasing ? <RebaseEditor /> : hasReflog ? <ReflogView /> : <GraphCanvas graph={graph} matches={matches} panX={panX} onPanX={setPanX} />}
-        </div>
+          {!isRebasing && !hasReflog && <Tips onTrySearch={() => searchRef.current?.focus()} />}
+        </main>
         <DetailsPanel location={location} />
       </div>
       <ContextMenu />

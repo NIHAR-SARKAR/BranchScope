@@ -71,6 +71,17 @@ export interface LogPage {
   next: number;
 }
 
+export interface RecentHistory {
+  commits: GitCommit[];
+  /** Commits of the upstream branch that are not in this one. */
+  incoming: GitCommit[];
+  /** Those of the commits that are not in the upstream branch. */
+  unpushed: Set<string>;
+  upstream?: string;
+  ahead: number;
+  behind: number;
+}
+
 interface LogSource {
   global: string[];
   args: string[];
@@ -93,9 +104,14 @@ function filterArgs({ author, since, until, noMerges }: LogFilter = {}): string[
   ];
 }
 
+function withoutTags(byCommit: Map<string, GitRef[]>): Map<string, GitRef[]> {
+  return new Map([...byCommit].map(([hash, refs]) => [hash, refs.filter((r) => r.type !== 'tag')]));
+}
+
 /** Everything that only reads the repository. */
 export class GitReader {
   private gitDir?: Promise<string>;
+  private pageStart?: { refs: ParsedRefs; head: string | undefined };
 
   constructor(readonly root: string) {}
 
@@ -217,6 +233,72 @@ export class GitReader {
     return { root: this.root, branches: refs.branches, remotes, webUrl, stashes, status };
   }
 
+  /** The newest commits of the checked-out branch, compared with its upstream branch. */
+  async getRecent(limit: number): Promise<RecentHistory> {
+    const none: RecentHistory = { commits: [], incoming: [], unpushed: new Set(), ahead: 0, behind: 0 };
+    if (!(await this.getHead())) return none;
+    const read = async (range: string) => {
+      const args = ['log', '-z', '--no-color', '--no-show-signature', `--max-count=${limit}`, `--format=${logFormat(true)}`, range, '--'];
+      return parseGitLog(await this.exec(args), new Map());
+    };
+    // Fails without an upstream branch, or when that was deleted.
+    const upstream = await this.exec(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']).then((out) => out.trim(), () => undefined);
+    if (!upstream) return { ...none, commits: await read('HEAD') };
+    const [commits, incoming, unpushed, counts] = await Promise.all([
+      read('HEAD'),
+      read('HEAD..@{upstream}'),
+      this.exec(['rev-list', `--max-count=${limit}`, '@{upstream}..HEAD', '--']),
+      this.exec(['rev-list', '--left-right', '--count', 'HEAD...@{upstream}', '--']),
+    ]);
+    const [ahead, behind] = counts.trim().split(/\s+/).map(Number);
+    return { commits, incoming, unpushed: new Set(unpushed.split('\n').filter(Boolean)), upstream, ahead, behind };
+  }
+
+  /** Local branches, the most recently committed first. */
+  async getBranchOverview(limit: number): Promise<{ name: string; hash: string; date: string; current: boolean; merged: boolean; ahead: number; behind: number }[]> {
+    const format = ['%(refname:short)', '%(objectname)', '%(committerdate:iso-strict)', '%(HEAD)', '%(upstream:track)'].join('%00');
+    const [all, merged] = await Promise.all([
+      this.exec(['for-each-ref', '--sort=-committerdate', `--count=${limit}`, `--format=${format}`, 'refs/heads']),
+      // Fails before the first commit.
+      this.exec(['for-each-ref', '--merged=HEAD', '--format=%(refname:short)', 'refs/heads']).catch(() => ''),
+    ]);
+    const isMerged = new Set(merged.split('\n').filter(Boolean));
+    return all.split('\n').filter(Boolean).map((line) => {
+      const [name, hash, date, head, track = ''] = line.split('\0');
+      const count = (word: string) => Number(track.match(new RegExp(`${word} (\\d+)`))?.[1] ?? 0);
+      return { name, hash, date, current: head === '*', merged: isMerged.has(name), ahead: count('ahead'), behind: count('behind') };
+    });
+  }
+
+  /**
+   * Compares HEAD with the main branch, or with the upstream branch when the main one is checked out.
+   * Returns undefined when there is nothing to compare with.
+   */
+  async getBranchMap(branch: string | undefined, upstream: string | undefined): Promise<{ base: string; isUpstream: boolean; ahead: number; behind: number } | undefined> {
+    const exists = (ref: string) => this.exec(['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false);
+    // What the remote calls its main branch, then the usual names.
+    const remoteHead = await this.exec(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']).then((out) => out.trim().replace('refs/remotes/origin/', ''), () => '');
+    let main: string | undefined;
+    for (const name of [remoteHead, 'main', 'master']) {
+      if (name && (await exists(`refs/heads/${name}`))) {
+        main = name;
+        break;
+      }
+    }
+    const isUpstream = !main || main === branch;
+    const base = isUpstream ? upstream : main;
+    if (!base) return undefined;
+    const counts = await this.exec(['rev-list', '--left-right', '--count', `HEAD...${isUpstream ? base : `refs/heads/${base}`}`, '--']);
+    const [ahead, behind] = counts.trim().split(/\s+/).map(Number);
+    return { base, isUpstream, ahead, behind };
+  }
+
+  /** When the commits of the last days on the checked-out branch were made. */
+  async getCommitDates(days: number): Promise<string[]> {
+    const out = await this.exec(['log', '--no-show-signature', `--since=${days}.days`, '--format=%cI', 'HEAD', '--']);
+    return out.split('\n').filter(Boolean);
+  }
+
   /**
    * Reads a page of the history. A filter that git does not offer is applied here, to one part of the
    * history after the other. Such a page ends early when it takes long, so that results appear as they are found.
@@ -225,7 +307,13 @@ export class GitReader {
     const { search, onlyLabelled } = query.filter ?? {};
     const matches = search && createMatcher(search.text, search.scope, search.isRegex);
     const code = search?.scope === 'code' && search.text.trim() ? search : undefined;
-    const [refs, head] = await Promise.all([this.getRefs(), this.getHead()]);
+    // All pages belong to the state of the first one. Reading thousands of branches again would also take long.
+    if (offset === 0 || !this.pageStart) {
+      const [refs, head] = await Promise.all([this.getRefs(), this.getHead()]);
+      this.pageStart = { refs, head };
+    }
+    const { refs, head } = this.pageStart;
+    const labels = options.showTags ? refs.byCommit : withoutTags(refs.byCommit);
     const source = this.getSource(query, refs, head, options);
     if (!source) return { commits: [], hasMore: false, next: offset };
 
@@ -245,7 +333,7 @@ export class GitReader {
         `--max-count=${count + 1}`,
         ...source.args,
       ];
-      const commits = parseGitLog(await this.exec(args, { input: source.input, signal }), refs.byCommit, !!matches);
+      const commits = parseGitLog(await this.exec(args, { input: source.input, signal }), labels, !!matches);
       return { commits: commits.slice(0, count), hasMore: commits.length > count };
     };
     if (!matches && !code && !onlyLabelled) return { ...(await read(offset, limit)), next: offset + limit };

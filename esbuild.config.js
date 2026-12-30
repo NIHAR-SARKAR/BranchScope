@@ -50,13 +50,20 @@ const webviewConfig = {
   },
 };
 
+const sidebarConfig = {
+  ...webviewConfig,
+  entryPoints: [path.join(__dirname, 'src', 'webview', 'sidebar', 'index.tsx')],
+  outfile: path.join(__dirname, 'out', 'sidebar.js'),
+};
+
 async function main() {
   if (isWatch) {
     const ctx1 = await esbuild.context(extensionConfig);
     const ctx2 = await esbuild.context(webviewConfig);
-    await Promise.all([ctx1.watch(), ctx2.watch()]);
+    const ctx3 = await esbuild.context(sidebarConfig);
+    await Promise.all([ctx1.watch(), ctx2.watch(), ctx3.watch()]);
   } else {
-    await Promise.all([esbuild.build(extensionConfig), esbuild.build(webviewConfig)]);
+    await Promise.all([esbuild.build(extensionConfig), esbuild.build(webviewConfig), esbuild.build(sidebarConfig)]);
   }
 }
 

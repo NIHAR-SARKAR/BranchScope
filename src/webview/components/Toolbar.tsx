@@ -1,6 +1,6 @@
 import { forwardRef } from 'react';
 import { UNCOMMITTED } from '../../shared/messages';
-import { closeFileHistory, getSearchError, goToVisited, isLimited, post, refresh, scrollToCommit, selectCommit, setCollapse, setZoom, showInGraph, updateSearch, updateUi } from '../controller';
+import { closeFileHistory, getSearchError, goToVisited, isLimited, post, refresh, scrollToCommit, selectCommit, setCollapse, setTip, setZoom, showInGraph, updateSearch, updateUi } from '../controller';
 import { Icon, IconButton } from '../icons';
 import { useGraphStore } from '../store/graphStore';
 import type { SearchScope } from '../../shared/search';
@@ -46,6 +46,7 @@ export const Toolbar = forwardRef<HTMLInputElement, ToolbarProps>((props, search
 
   return (
     <header className="toolbar">
+      <h1 className="hidden-text">Commit graph</h1>
       <div className="group">
         <IconButton icon="sidebar" label="Branches, Tags and Stashes" active={props.isSidebarOpen} onClick={props.onToggleSidebar} />
         {repos.length > 1 ? (
@@ -104,7 +105,7 @@ export const Toolbar = forwardRef<HTMLInputElement, ToolbarProps>((props, search
         />
         {matchCount !== null && (
           <>
-            <span className="muted" style={{ fontSize: 11, whiteSpace: 'nowrap' }} title={isListed ? 'In the whole history' : 'Among the commits loaded so far'}>
+            <span role="status" className="muted" style={{ fontSize: 11, whiteSpace: 'nowrap' }} title={isListed ? 'In the whole history' : 'Among the commits loaded so far'}>
               {matchCount}
               {isListed && hasMore ? '+' : ''} found
             </span>
@@ -147,16 +148,16 @@ export const Toolbar = forwardRef<HTMLInputElement, ToolbarProps>((props, search
           active={isCollapsed}
           onClick={() => setCollapse(!isCollapsed)}
         />
-        <IconButton icon="commit" label="Commit" onClick={() => selectCommit(UNCOMMITTED)}>
+        <IconButton icon="commit" label={status?.changes ? `Commit, ${status.changes} changed` : 'Commit'} onClick={() => selectCommit(UNCOMMITTED)}>
           {!!status?.changes && <span className="count">{status.changes}</span>}
         </IconButton>
         {hasRemote && (
           <>
-            <IconButton icon="fetch" label="Fetch from All Remotes (right-click for options)" onClick={() => post({ type: 'fetch' })} onContextMenu={(e) => showMenu(e, remoteMenu())} />
-            <IconButton icon="pull" label="Pull (right-click for options)" onClick={() => post({ type: 'pull' })} onContextMenu={(e) => showMenu(e, remoteMenu())}>
+            <IconButton icon="fetch" label="Fetch from All Remotes, right-click for options" onClick={() => post({ type: 'fetch' })} onContextMenu={(e) => showMenu(e, remoteMenu())} />
+            <IconButton icon="pull" label={`Pull${current?.behind ? `, ${current.behind} new` : ''}, right-click for options`} onClick={() => post({ type: 'pull' })} onContextMenu={(e) => showMenu(e, remoteMenu())}>
               {!!current?.behind && <span className="count">{current.behind}</span>}
             </IconButton>
-            <IconButton icon="push" label="Push (right-click for options)" onClick={() => post({ type: 'push' })} onContextMenu={(e) => showMenu(e, remoteMenu())}>
+            <IconButton icon="push" label={`Push${current?.ahead ? `, ${current.ahead} new` : ''}, right-click for options`} onClick={() => post({ type: 'push' })} onContextMenu={(e) => showMenu(e, remoteMenu())}>
               {!!current?.ahead && <span className="count">{current.ahead}</span>}
             </IconButton>
           </>
@@ -233,6 +234,7 @@ function viewMenu(onFitWidth: () => void): MenuItem[] {
     { label: 'Fit All Branches', action: onFitWidth },
     'separator',
     { label: 'Manage Remotes…', action: () => post({ type: 'manageRemotes' }) },
+    { label: 'Show Tips', action: () => setTip(0) },
     { label: 'Settings', action: () => post({ type: 'openSettings' }) },
   ];
 }

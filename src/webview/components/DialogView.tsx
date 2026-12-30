@@ -47,56 +47,54 @@ const Form: React.FC<{ dialog: OpenDialog }> = ({ dialog }) => {
 
   return (
     <div className="dialog-backdrop">
-      <form
-        ref={ref}
-        className="dialog"
-        role="dialog"
-        aria-modal
-        aria-labelledby="dialog-title"
-        onKeyDown={onKeyDown}
-        onSubmit={(e) => {
-          e.preventDefault();
-          answerDialog(true);
-        }}
-      >
-        <h2 id="dialog-title">{spec.title}</h2>
-        <div className="dialog-body">
-          {fields.map((field) => (
-            <Field key={field.name} field={field} value={values[field.name]} />
-          ))}
-          {state.list && state.list.length > 0 && (
-            <div className="dialog-list" tabIndex={0} aria-label="Affected files">
-              {state.list.slice(0, MAX_LISTED).map((name) => (
-                <div key={name}>{name}</div>
-              ))}
-              {state.list.length > MAX_LISTED && <div className="muted">… and {state.list.length - MAX_LISTED} more</div>}
-            </div>
-          )}
-          {state.error && (
-            <div role="alert" className="note error">
-              {state.error}
-            </div>
-          )}
-          {state.warning && (
-            <div role="alert" className="note warning">
-              {state.warning}
-            </div>
-          )}
-          {state.command && (
-            <code className="command" title="The Git command that will run">
-              {state.command}
-            </code>
-          )}
-        </div>
-        <div className="dialog-buttons">
-          <button type="button" className="button" onClick={() => answerDialog(false)}>
-            Cancel
-          </button>
-          <button type="submit" className={`button primary ${state.warning ? 'danger' : ''}`} disabled={state.error !== undefined}>
-            {spec.action}
-          </button>
-        </div>
-      </form>
+      <div className="dialog" role="dialog" aria-modal aria-labelledby="dialog-title">
+        <form
+          ref={ref}
+          onKeyDown={onKeyDown}
+          onSubmit={(e) => {
+            e.preventDefault();
+            answerDialog(true);
+          }}
+        >
+          <h2 id="dialog-title">{spec.title}</h2>
+          <div className="dialog-body">
+            {fields.map((field) => (
+              <Field key={field.name} field={field} value={values[field.name]} />
+            ))}
+            {state.list && state.list.length > 0 && (
+              <div className="dialog-list" tabIndex={0} aria-label="Affected files">
+                {state.list.slice(0, MAX_LISTED).map((name) => (
+                  <div key={name}>{name}</div>
+                ))}
+                {state.list.length > MAX_LISTED && <div className="muted">… and {state.list.length - MAX_LISTED} more</div>}
+              </div>
+            )}
+            {state.error && (
+              <div role="alert" className="note error">
+                {state.error}
+              </div>
+            )}
+            {state.warning && (
+              <div role="alert" className="note warning">
+                {state.warning}
+              </div>
+            )}
+            {state.command && (
+              <code className="command" title="The Git command that will run">
+                {state.command}
+              </code>
+            )}
+          </div>
+          <div className="dialog-buttons">
+            <button type="button" className="button" onClick={() => answerDialog(false)}>
+              Cancel
+            </button>
+            <button type="submit" className={`button primary ${state.warning ? 'danger' : ''}`} disabled={state.error !== undefined}>
+              {spec.action}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 };

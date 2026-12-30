@@ -28,6 +28,7 @@ const { getState, setState } = useGraphStore;
 
 const SEARCH_DELAY_MS = 350;
 const MAX_VISITED = 100;
+const MAX_PAGE = 5000;
 export const EXPAND_COMMITS = 50;
 const SAVE_DELAY_MS = 500;
 
@@ -189,9 +190,11 @@ export function refresh(): void {
 }
 
 export function loadMore(): void {
-  const { hasMore, settings } = getState();
+  const { hasMore, settings, commits } = getState();
   if (pendingRequest !== null || !hasMore) return;
-  requestCommits(nextOffset, settings.commitLimit);
+  // Git starts from the top for every page, so whoever goes far back gets larger ones.
+  const isGrowing = settings.loadMoreAutomatically && !currentFilter();
+  requestCommits(nextOffset, isGrowing ? Math.max(settings.commitLimit, Math.min(MAX_PAGE, commits.length)) : settings.commitLimit);
 }
 
 export function handleMessage(message: ExtToWebMessage): void {
@@ -201,7 +204,7 @@ export function handleMessage(message: ExtToWebMessage): void {
       break;
 
     case 'uiState':
-      setState({ ui: { ...initialState.ui, ...message.payload } });
+      setState({ ui: { ...initialState.ui, ...message.payload }, tip: message.payload.tipsSeen ? null : 0 });
       break;
 
     case 'repoInfo': {
@@ -581,12 +584,13 @@ function showComparison(from: string, to: string): void {
   post({ type: 'requestComparison', payload: { from, to } });
 }
 
-/** Moves the selection to the row above or below. */
-export function selectAdjacent(offset: 1 | -1): void {
+/** Moves the selection by a number of rows, but not past the first or last one. Without a selection, it starts at the top. */
+export function selectAdjacent(offset: number): void {
   const { shown, selectedHash } = getState();
   const rows = shown.rows.filter((r) => !r.run);
-  const next = rows[rows.findIndex((r) => r.hash === selectedHash) + offset];
-  if (selectedHash && next) revealCommit(next.hash, true);
+  const current = rows.findIndex((r) => r.hash === selectedHash);
+  const next = rows[current === -1 ? 0 : Math.max(0, Math.min(rows.length - 1, current + offset))];
+  if (next && next.hash !== selectedHash) revealCommit(next.hash, true);
 }
 
 /** Moves the selection along the branch. */
@@ -622,6 +626,12 @@ export function updateUi(change: Partial<UiState>): void {
   setState({ ui: { ...getState().ui, ...change } });
   clearTimeout(saveUiTimer);
   saveUiTimer = setTimeout(() => post({ type: 'saveUiState', payload: getState().ui }), SAVE_DELAY_MS);
+}
+
+/** Shows a tip, or closes them for good. */
+export function setTip(tip: number | null): void {
+  setState({ tip });
+  if (tip === null && !getState().ui.tipsSeen) updateUi({ tipsSeen: true });
 }
 
 export function setHiddenRefs(hiddenRefs: Set<string>): void {

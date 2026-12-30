@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UNCOMMITTED, type ChangedFile, type GitCommit, type GraphSettings, type RepoState, type WebToExtMessage, type WorkingTree } from '../shared/messages';
+import type { MenuItem } from '../webview/components/ContextMenu';
+import { rowMenu } from '../webview/components/menus';
 import * as controller from '../webview/controller';
 import { initialState, useGraphStore } from '../webview/store/graphStore';
 
@@ -49,6 +51,58 @@ describe('webview controller', () => {
     expect(state().commits).toHaveLength(199);
     controller.loadMore();
     expect(requests().at(-1)!.offset).toBe(200);
+  });
+
+  it('loads larger pages the further back it goes', () => {
+    answer(range(0, 100), true);
+    controller.loadMore();
+    answer(range(100, 200), true);
+    controller.loadMore();
+    expect(requests().at(-1)).toMatchObject({ offset: 200, limit: 200 });
+    answer(range(200, 9000), true);
+    controller.loadMore();
+    expect(requests().at(-1)).toMatchObject({ offset: 9000, limit: 5000 });
+  });
+
+  it('starts at the top with the keyboard, and stops at both ends', () => {
+    answer(range(0, 5), false);
+    controller.selectAdjacent(0);
+    expect(state().selectedHash).toBe('h0');
+    controller.selectAdjacent(-1);
+    expect(state().selectedHash).toBe('h0');
+    controller.selectAdjacent(3);
+    expect(state().selectedHash).toBe('h3');
+    controller.selectAdjacent(Infinity);
+    expect(state().selectedHash).toBe('h4');
+    controller.selectAdjacent(-Infinity);
+    expect(state().selectedHash).toBe('h0');
+  });
+
+  it('shows the tips until they were closed once', () => {
+    vi.useFakeTimers();
+    try {
+      expect(state().tip).toBeNull();
+      controller.handleMessage({ type: 'uiState', payload: {} });
+      expect(state().tip).toBe(0);
+      controller.setTip(null);
+      vi.runAllTimers();
+      expect(sent.at(-1)).toMatchObject({ type: 'saveUiState', payload: { tipsSeen: true } });
+      controller.handleMessage({ type: 'uiState', payload: { tipsSeen: true } });
+      expect(state().tip).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the menu of a commit short', () => {
+    controller.handleMessage({ type: 'repoState', payload: { root: '/repo', branches: [], remotes: ['origin'], stashes: [], status: { head: 'h0', branch: 'main', changes: 1, staged: 1, conflicts: 0 } } });
+    answer(range(0, 5), false);
+    const labels = (items: MenuItem[]) => items.flatMap((i) => (i === 'separator' ? [] : [i.label]));
+    const menu = rowMenu(state().rows.find((r) => r.hash === 'h2')!);
+    expect(labels(menu)).toEqual(['Checkout…', 'Create Branch…', 'Add Tag…', 'Revert…', 'Reset Current Branch to Here…', 'Edit History', 'Browse Files at This Commit', 'Compare', 'More', 'Copy Hash']);
+    const inside = (label: string) => labels(menu.flatMap((i) => (i !== 'separator' && 'items' in i && i.label === label ? i.items : [])));
+    expect(inside('Edit History')).toEqual(['Reword…', 'Add Staged Changes to This Commit', 'Interactive Rebase from Here…', 'Drop Commit…']);
+    expect(inside('More')).toEqual(['View All Changes as Text', 'Create Patch…', 'Find What Broke since Then (Bisect)…', 'View on Remote']);
   });
 
   it('ignores answers to outdated requests', () => {

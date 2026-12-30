@@ -18,8 +18,10 @@ import { discoverRepositories, samePath } from './repositories';
 import { Reviews } from './reviews';
 import { affectsHistory, readGraphSettings, readLogOptions } from './settings';
 import type { BlameNotes } from './blame';
+import type { Dialog } from './operations/runner';
+import type { UndoStorage } from './undo';
 import { UNCOMMITTED } from './shared/messages';
-import type { ExtToWebMessage, RepoEntry, UiState, WebToExtMessage } from './shared/messages';
+import type { DialogValues, ExtToWebMessage, RepoEntry, UiState, WebToExtMessage } from './shared/messages';
 
 interface Session {
   git: GitClient;
@@ -39,6 +41,11 @@ const MAX_RECENT_MESSAGES = 20;
 const messagesKey = (root: string) => `messages:${root}`;
 const undoKey = (root: string) => `undo:${root}`;
 const draftKey = (root: string) => `draft:${root}`;
+
+export const undoStorage = ({ workspaceState }: vscode.ExtensionContext, root: string): UndoStorage => ({
+  read: () => workspaceState.get(undoKey(root)),
+  write: async (state) => workspaceState.update(undoKey(root), state),
+});
 
 export const PANEL_TYPE = 'branchscope';
 
@@ -61,7 +68,11 @@ export class GraphPanel implements vscode.Disposable {
     root: string,
     private filePath: string | undefined,
     private readonly blame: BlameNotes,
-    onDispose: () => void,
+    private readonly events: {
+      onDispose(): void;
+      /** Another repository is shown. */
+      onRepoChanged(root: string): void;
+    },
     /** Panel restored by VS Code after a restart. */
     restored?: vscode.WebviewPanel
   ) {
@@ -84,7 +95,7 @@ export class GraphPanel implements vscode.Disposable {
         this.dialogs.close();
         this.session.watcher?.dispose();
         this.disposables.forEach((d) => d.dispose());
-        onDispose();
+        events.onDispose();
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration('git.alwaysSignOff')) this.post({ type: 'settings', payload: readGraphSettings() });
@@ -98,12 +109,22 @@ export class GraphPanel implements vscode.Disposable {
     this.panel.webview.html = getHtml(this.panel.webview, vscode.Uri.joinPath(out, 'webview.js'));
   }
 
+  get root(): string {
+    return this.session.git.root;
+  }
+
   get operations(): Operations {
     return this.session.operations;
   }
 
   reveal(): void {
     this.panel.reveal();
+  }
+
+  /** Shows a dialog, which nobody would see while the graph is behind another tab. */
+  ask(dialog: Dialog): Promise<DialogValues | undefined> {
+    if (!this.panel.visible) this.reveal();
+    return this.dialogs.ask(dialog);
   }
 
   refresh(): void {
@@ -128,6 +149,7 @@ export class GraphPanel implements vscode.Disposable {
       this.dialogs.close();
       this.session.watcher?.dispose();
       this.session = this.createSession(root);
+      this.events.onRepoChanged(root);
     }
     this.sendRepoInfo();
   }
@@ -147,14 +169,14 @@ export class GraphPanel implements vscode.Disposable {
       onFinished: () => this.refresh(),
       onFilesChanged: () => void this.sendStatus(session),
       onCommitted: (message) => void this.committed(root, message),
-      ask: (dialog) => this.dialogs.ask(dialog),
-      open: (hash, isLost) => this.open({ to: hash, isLost }),
+      ask: (dialog) => this.ask(dialog),
+      open: (hash, isLost) => {
+        if (!this.panel.visible) this.reveal();
+        this.open({ to: hash, isLost });
+      },
       openRebase: (plan) => this.post({ type: 'rebasePlan', payload: plan }),
       onRebaseStarted: () => this.post({ type: 'rebaseStarted' }),
-    }, {
-      read: () => this.context.workspaceState.get(undoKey(root)),
-      write: async (state) => this.context.workspaceState.update(undoKey(root), state),
-    });
+    }, undoStorage(this.context, root));
     const session: Session = { git, operations, workingTreeReads: 0 };
     this.updateWatcher(session);
     return session;

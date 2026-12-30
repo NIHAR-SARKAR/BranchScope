@@ -4,7 +4,8 @@ import { UNCOMMITTED, type DateFormat, type GitCommit, type GitRef } from '../..
 import { EXPAND_COMMITS, expandRun, post, selectCommit, selectRange, toggleSelected } from '../controller';
 import { Icon } from '../icons';
 import { useGraphStore } from '../store/graphStore';
-import { formatDate, formatFullDate } from '../utils/dateFormatter';
+import { formatDate, formatFullDate } from '../../shared/dates';
+import { textBackground } from '../utils/colorManager';
 import { Avatar } from './Avatar';
 import { showMenu } from './ContextMenu';
 import { refLabel, refMenu, rowMenu } from './menus';
@@ -28,10 +29,35 @@ interface CommitRowProps {
   showRemotes: boolean;
   hiddenRefs: Set<string>;
   mark?: BisectMark;
+  isSelected: boolean;
+  /** Number of rows, or -1 while there are more to load. */
+  rowCount: number;
   /** Extra class names for selection, muting and search. */
   state: string;
   renderText: (text: string) => React.ReactNode;
   onHover: (index: number, e: React.MouseEvent | null) => void;
+}
+
+export const rowId = (hash: string) => `row-${hash}`;
+
+/** What a screen reader says about a row. */
+function describe({ row, mark, dateFormat, dateType, currentBranch, hiddenRefs, showRemotes, isDetachedHead }: CommitRowProps): string {
+  const date = dateType === 'commit' ? row.commitDate : row.date;
+  const refs = row.refs
+    .filter((r) => !hiddenRefs.has(r.fullName) && (showRemotes || r.type !== 'remote'))
+    .map((r) => (r.type === 'tag' ? `tag ${r.name}` : `${r.type === 'head' && r.name === currentBranch ? 'current ' : ''}branch ${refLabel(r)}`));
+  return [
+    row.message,
+    row.stash && 'stash',
+    row.parents.length > 1 && !row.stash && 'merge',
+    isDetachedHead && 'checked out',
+    mark && `marked ${mark}`,
+    ...refs,
+    row.author,
+    date && formatDate(date, dateFormat),
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 
 export const CommitRow: React.FC<CommitRowProps> = React.memo((props) => {
@@ -52,6 +78,12 @@ export const CommitRow: React.FC<CommitRowProps> = React.memo((props) => {
 
   return (
     <div
+      id={rowId(row.hash)}
+      role="option"
+      aria-selected={props.isSelected}
+      aria-posinset={props.index + 1}
+      aria-setsize={props.rowCount}
+      aria-label={describe(props)}
       className={`row ${row.run ? 'run' : ''} ${props.state}`}
       style={{ top: props.top, height: props.height, gridTemplateColumns: props.gridTemplateColumns }}
       onClick={onClick}
@@ -66,7 +98,7 @@ export const CommitRow: React.FC<CommitRowProps> = React.memo((props) => {
       />
       <div className="description">
         {props.isDetachedHead && (
-          <span className="ref" style={{ background: '#6e7681' }}>
+          <span className="ref" style={{ background: textBackground('#6e7681') }}>
             <span className="ref-part">HEAD</span>
           </span>
         )}
@@ -147,7 +179,7 @@ const BranchLabel: React.FC<{ group: GitRef[]; color: string; isCurrent: boolean
   return (
     <span
       className={`ref ${isCurrent ? 'current' : ''} ${isDropTarget ? 'drop-target' : ''}`}
-      style={{ background: color }}
+      style={{ background: textBackground(color) }}
       title={`${refLabel(main)}${isCurrent ? ' (checked out)' : ''}\nDrag onto another branch to merge or rebase`}
       draggable
       onDragStart={(e) => {

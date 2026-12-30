@@ -123,6 +123,8 @@ export interface GraphState {
   containing: Map<string, { refs: string[]; inHead: boolean }>;
   /** Row to bring into view; a new object scrolls again. */
   scrollTarget: { hash: string } | null;
+  /** The tip that is shown. */
+  tip: number | null;
   zoom: number;
 }
 
@@ -164,6 +166,7 @@ export const initialState: GraphState = {
       hash: { visible: true, width: 80 },
     },
     collapse: false,
+    tipsSeen: false,
   },
   root: null,
   repos: [],
@@ -201,6 +204,7 @@ export const initialState: GraphState = {
   review: null,
   containing: new Map(),
   scrollTarget: null,
+  tip: null,
   zoom: 1,
 };
 

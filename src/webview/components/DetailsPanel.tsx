@@ -3,13 +3,14 @@ import { UNCOMMITTED, type GitCommit, type GitCommitDetail } from '../../shared/
 import { clearSelection, compareCommits, getSelectedRows, openFiles, post, revealCommit, showInGraph, updateUi } from '../controller';
 import { IconButton } from '../icons';
 import { useGraphStore } from '../store/graphStore';
-import { formatFullDate } from '../utils/dateFormatter';
+import { formatFullDate } from '../../shared/dates';
 import { Avatar } from './Avatar';
 import { CommitPanel } from './CommitPanel';
 import { showMenu } from './ContextMenu';
 import { FileList } from './FileList';
 import { FilesView } from './FilesView';
 import { selectionMenu } from './menus';
+import { pressable } from './pressable';
 import { Resizer } from './Resizer';
 import { useRichText } from './RichText';
 
@@ -57,7 +58,7 @@ export const DetailsPanel: React.FC<{ location: 'right' | 'bottom' }> = ({ locat
           else updateUi({ detailsHeight: Math.max(120, Math.min(window.innerHeight * 0.75, height - distance)) });
         }}
       />
-      <aside className="details" style={isRight ? { width, maxWidth: '70%' } : { height, maxHeight: '75%' }} aria-label="Details">
+      <aside className="details" tabIndex={-1} style={isRight ? { width, maxWidth: '70%' } : { height, maxHeight: '75%' }} aria-label="Details">
         <div className="details-header">
           <strong className="grow">{title}</strong>
           <IconButton
@@ -125,7 +126,7 @@ const SelectionView: React.FC = () => {
         </button>
       </div>
       {rows.map((row) => (
-        <div key={row.hash} className="file" role="button" tabIndex={0} title={row.message} onClick={() => revealCommit(row.hash)} onKeyDown={(e) => e.key === 'Enter' && revealCommit(row.hash)}>
+        <div key={row.hash} className="file" title={row.message} onClick={() => revealCommit(row.hash)} {...pressable(() => revealCommit(row.hash))}>
           <span className="link">{row.shortHash}</span>
           <span className="grow ellipsis">{renderText(row.message)}</span>
         </div>

@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { UNCOMMITTED, type ColumnId, type GitCommit } from '../../shared/messages';
-import { loadMore, setZoom, updateUi } from '../controller';
+import { loadMore, selectAdjacent, setZoom, updateUi } from '../controller';
 import { useThemeVersion } from '../hooks/useThemeVersion';
 import { useVirtualScroll } from '../hooks/useVirtualScroll';
 import { useGraphStore } from '../store/graphStore';
@@ -9,11 +9,12 @@ import { paletteColor } from '../utils/colorManager';
 import { drawGraph, type RowKind } from '../utils/drawGraph';
 import type { GraphLayout } from '../utils/graphLayout';
 import { findAncestors } from '../utils/rows';
-import { CommitRow, type BisectMark } from './CommitRow';
-import { showMenu } from './ContextMenu';
+import { CommitRow, rowId, type BisectMark } from './CommitRow';
+import { isFromKeyboard, showMenu } from './ContextMenu';
 import { HoverCard } from './HoverCard';
 import { Resizer } from './Resizer';
 import { useRichText } from './RichText';
+import { rowMenu } from './menus';
 import { columnMenu } from './Toolbar';
 
 interface GraphCanvasProps {
@@ -226,6 +227,19 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
       .join(' ');
   };
 
+  const onListKey = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const page = Math.max(1, Math.floor(viewportHeight / rowHeight) - 1);
+    const steps: Record<string, number> = { PageUp: -page, PageDown: page, Home: -Infinity, End: Infinity };
+    if (e.key === 'Enter') document.querySelector<HTMLElement>('.details')?.focus();
+    else if (e.key in steps) selectAdjacent(steps[e.key]);
+    // Nothing is selected yet. After that, the arrow keys work everywhere.
+    else if (!selectedHash && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) selectAdjacent(0);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   const stopPanning = () => {
     panStart.current = null;
     setIsPanning(false);
@@ -259,10 +273,22 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
         {showHash && header('hash', 'Commit')}
       </div>
       <div className="viewport">
-        {loading && <div className="progress" />}
+        {loading && <div className="progress" role="progressbar" aria-label="Loading commits" />}
         <div
           ref={containerRef}
           className="scroller"
+          role="listbox"
+          aria-label="Commits"
+          aria-multiselectable
+          aria-busy={loading}
+          aria-activedescendant={selectedRow >= firstRow && selectedRow < lastRow ? rowId(selectedHash!) : undefined}
+          tabIndex={0}
+          onKeyDown={onListKey}
+          onContextMenu={(e) => {
+            const row = rows[selectedRow];
+            // With the keyboard, the menu is for the selected row.
+            if (row && isFromKeyboard(e)) showMenu(e, rowMenu(row), document.getElementById(rowId(row.hash)));
+          }}
           data-testid="scroller"
           style={{ cursor: isPanning ? 'grabbing' : undefined }}
           onScroll={(e) => {
@@ -305,6 +331,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
                   showRemotes={showRemotes}
                   hiddenRefs={hiddenRefs}
                   mark={markOf(row)}
+                  isSelected={selected.has(row.hash)}
+                  rowCount={hasMore ? -1 : rows.length}
                   state={stateOf(row)}
                   renderText={renderText}
                   onHover={handleHover}
@@ -318,8 +346,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, matches, panX, 
             )}
           </div>
         </div>
-        {rows.length === 0 && <div className="empty">{loading ? 'Loading commits…' : isFiltered ? 'No commits match the filter' : 'No commits to show'}</div>}
-        <canvas ref={canvasRef} style={{ width: graphWidth, height: viewportHeight }} />
+        {rows.length === 0 && <div className="empty" role="status">{loading ? 'Loading commits…' : isFiltered ? 'No commits match the filter' : 'No commits to show'}</div>}
+        <canvas ref={canvasRef} aria-hidden style={{ width: graphWidth, height: viewportHeight }} />
       </div>
       {card && <HoverCard {...card} />}
     </div>

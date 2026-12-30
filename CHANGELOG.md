@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.8.0
+
+### Added
+- A dashboard in the side bar: a map of the checked-out branch, what there is to commit, pull and push, and collapsible sections for changed files, recent commits, activity, branches and stashes. It updates by itself and can be moved into the Explorer or Source Control.
+- Fetch, pull and push from the side bar or the Command Palette without opening the graph. It opens only for a question or a conflict.
+- Four short tips on the first start. They are also in the ⋯ menu.
+- The list of commits works with the keyboard: arrow keys, Page Up and Page Down, Home and End, Enter for the details, and Shift+F10 for the menu.
+- Descriptions for screen readers for commits, branches, files and controls.
+
+### Changed
+- The menu of a commit is shorter: changes to the history and rarely used actions have submenus.
+- Scrolling far back in a large repository needs far fewer waits.
+- Branch labels, authors and muted commits are easier to read.
+- Main buttons, check boxes and progress bars use BranchScope's own green. High-contrast themes keep their colors.
+- New demo video and screenshots.
+
+### Fixed
+- A dialog of an action that was started elsewhere no longer waits unseen behind another tab.
+- Files that another program creates, changes or deletes now show up in the graph and the side bar without a manual refresh.
+- Turning off the `showTags` setting now hides the tag labels too.
+
 ## 0.7.0
 
 ### Added

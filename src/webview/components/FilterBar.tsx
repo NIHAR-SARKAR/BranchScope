@@ -35,7 +35,7 @@ export const FilterBar: React.FC = () => {
     </label>
   );
   return (
-    <div className="filter-bar" role="group" aria-label="Filter commits">
+    <div className="filter-bar" role="region" aria-label="Filter commits">
       {text('author', 'Author', 'Name or email')}
       {day('since', 'From')}
       {day('until', 'To')}

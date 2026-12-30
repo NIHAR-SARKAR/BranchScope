@@ -7,6 +7,7 @@ import { useGraphStore } from '../store/graphStore';
 import { buildFileTree, type FolderNode } from '../utils/fileTree';
 import { showMenu, type MenuItem } from './ContextMenu';
 import { folderMenu } from './menus';
+import { pressable } from './pressable';
 
 interface FileListProps {
   from?: string;
@@ -90,11 +91,9 @@ export const FileList: React.FC<FileListProps> = ({ from, patchFrom, to, stats, 
         key={`file:${file.path}`}
         className={`file ${reviewState}`}
         style={{ paddingLeft: depth * 14 + 4 }}
-        role="button"
-        tabIndex={0}
         title={`${statusNames[file.status]}: ${file.oldPath ? `${file.oldPath} → ` : ''}${file.path}`}
         onClick={() => open(file)}
-        onKeyDown={(e) => e.key === 'Enter' && open(file)}
+        {...pressable(() => open(file))}
         onContextMenu={(e) => showMenu(e, fileMenu(file))}
       >
         <span className={`status status-${file.status}`}>{file.status}</span>
@@ -108,16 +107,19 @@ export const FileList: React.FC<FileListProps> = ({ from, patchFrom, to, stats, 
 
   const renderFolder = (folder: FolderNode, depth: number): React.ReactNode => {
     const isOpen = !collapsed.has(folder.path);
+    const toggle = () => {
+      const next = new Set(collapsed);
+      if (!next.delete(folder.path)) next.add(folder.path);
+      setCollapsed(next);
+    };
     return (
       <React.Fragment key={`folder:${folder.path}`}>
         <div
           className="folder"
           style={{ paddingLeft: depth * 14 + 4 }}
-          onClick={() => {
-            const next = new Set(collapsed);
-            if (!next.delete(folder.path)) next.add(folder.path);
-            setCollapsed(next);
-          }}
+          onClick={toggle}
+          {...pressable(toggle)}
+          aria-expanded={isOpen}
           onContextMenu={(e) => showMenu(e, folderMenu(folder.path))}
         >
           <Icon name={isOpen ? 'down' : 'right'} size={12} />

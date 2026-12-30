@@ -8,6 +8,7 @@ import { getBranchColor } from '../utils/colorManager';
 import { matchesGlob } from '../utils/glob';
 import { showMenu } from './ContextMenu';
 import { refLabel, refMenu, rowMenu } from './menus';
+import { pressable } from './pressable';
 
 const NO_BRANCHES: GitBranch[] = [];
 const NO_STASHES: GitStash[] = [];
@@ -43,7 +44,9 @@ export const Sidebar: React.FC<{ colors: Map<string, string> }> = ({ colors }) =
         onContextMenu={(e) => showMenu(e, refMenu(branch))}
       >
         <span className="dot" style={{ background: colors.get(branch.hash) ?? getBranchColor(branch.name) }} />
-        <span className="grow ellipsis">{refLabel(branch)}</span>
+        <span className="grow ellipsis" aria-current={branch.current || undefined} aria-disabled={isHidden || undefined} {...pressable(() => !isHidden && revealCommit(branch.hash))}>
+          {refLabel(branch)}
+        </span>
         {!!branch.behind && <span className="count" title={`${branch.behind} to pull`}>↓{branch.behind}</span>}
         {!!branch.ahead && <span className="count" title={`${branch.ahead} to push`}>↑{branch.ahead}</span>}
         <IconButton
@@ -101,6 +104,7 @@ export const Sidebar: React.FC<{ colors: Map<string, string> }> = ({ colors }) =
               className="side-item"
               title={ref.name}
               onClick={() => revealCommit(hash)}
+              {...pressable(() => revealCommit(hash))}
               onContextMenu={(e) => showMenu(e, refMenu(ref))}
             >
               <Icon name="tag" size={12} />
@@ -119,6 +123,7 @@ export const Sidebar: React.FC<{ colors: Map<string, string> }> = ({ colors }) =
                 className="side-item"
                 title={stash.message}
                 onClick={() => revealCommit(stash.hash)}
+                {...pressable(() => revealCommit(stash.hash))}
                 onContextMenu={(e) => (row ? showMenu(e, rowMenu(row)) : e.preventDefault())}
               >
                 <Icon name="stash" size={12} />

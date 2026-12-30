@@ -85,7 +85,7 @@ function compareMenu(row: GitCommit): MenuItem[] {
 
 function commitMenu({ hash, parents }: GitCommit): MenuItem[] {
   const payload = { hash };
-  const status = useGraphStore.getState().repoState?.status;
+  const { status, remotes } = useGraphStore.getState().repoState ?? {};
   const hasChanges = (status?.changes ?? 0) > 0;
   const isOnBranch = isOnCurrentBranch([hash]);
   // Merges cannot be rebased, but the message of the newest commit can always be changed.
@@ -94,6 +94,16 @@ function commitMenu({ hash, parents }: GitCommit): MenuItem[] {
     ...(parents[0] ? [{ label: 'Compare with Previous', action: () => compareCommits(parents[0], hash) }] : []),
     ...compareMenu({ hash } as GitCommit),
     ...(hasChanges ? [{ label: 'Compare with Working Tree', action: () => compareCommits(hash, UNCOMMITTED) }] : []),
+  ];
+  const edits: MenuItem[] = [
+    ...(isEditable || hash === status?.head ? [{ label: 'Reword…', action: () => post({ type: 'reword', payload }) }] : []),
+    ...(isOnBranch && status?.staged ? [{ label: 'Add Staged Changes to This Commit', action: () => post({ type: 'fixup', payload }) }] : []),
+    ...(isEditable
+      ? [
+          { label: 'Interactive Rebase from Here…', action: () => post({ type: 'planRebase', payload }) },
+          { label: 'Drop Commit…', danger: true, action: () => post({ type: 'dropCommit', payload }) },
+        ]
+      : []),
   ];
   return [
     { label: 'Checkout…', action: () => post({ type: 'checkoutCommit', payload }) },
@@ -107,22 +117,24 @@ function commitMenu({ hash, parents }: GitCommit): MenuItem[] {
           { label: 'Cherry-Pick…', action: () => post({ type: 'cherryPick', payload: { hashes: [hash] } }) },
         ]),
     { label: 'Revert…', action: () => post({ type: 'revert', payload: { hashes: [hash] } }) },
-    'separator',
-    ...(isEditable || hash === status?.head ? [{ label: 'Reword…', action: () => post({ type: 'reword', payload }) }] : []),
-    ...(isOnBranch && status?.staged ? [{ label: 'Add Staged Changes to This Commit', action: () => post({ type: 'fixup', payload }) }] : []),
-    ...(isEditable ? [{ label: 'Interactive Rebase from Here…', action: () => post({ type: 'planRebase', payload }) }] : []),
     { label: 'Reset Current Branch to Here…', danger: true, action: () => post({ type: 'reset', payload }) },
-    ...(isEditable ? [{ label: 'Drop Commit…', danger: true, action: () => post({ type: 'dropCommit', payload }) }] : []),
+    ...(edits.length ? [{ label: 'Edit History', items: edits }] : []),
     'separator',
+    ...(status?.bisect ? bisectMenu(hash, isOnBranch) : []),
     { label: 'Browse Files at This Commit', action: () => openFiles(hash) },
-    { label: 'View All Changes as Text', action: () => post({ type: 'openPatch', payload: { to: hash } }) },
     ...(comparisons.length ? [{ label: 'Compare', items: comparisons }] : []),
-    ...(parents.length < 2 ? [{ label: 'Create Patch…', action: () => post({ type: 'createPatch', payload: { hashes: [hash] } }) }] : []),
-    ...bisectMenu(hash, isOnBranch),
+    {
+      label: 'More',
+      items: [
+        { label: 'View All Changes as Text', action: () => post({ type: 'openPatch', payload: { to: hash } }) },
+        ...(parents.length < 2 ? [{ label: 'Create Patch…', action: () => post({ type: 'createPatch', payload: { hashes: [hash] } }) }] : []),
+        ...(status?.bisect ? [] : bisectMenu(hash, isOnBranch)),
+        ...(remotes?.length ? [{ label: 'View on Remote', action: () => post({ type: 'openRemote', payload }) }] : []),
+      ],
+    },
     'separator',
     ...(isInGraph(hash) ? [] : [{ label: 'Show in Graph', action: () => showInGraph(hash) }]),
     copy('Copy Hash', hash),
-    { label: 'View on Remote', action: () => post({ type: 'openRemote', payload }) },
   ];
 }
 
@@ -214,25 +226,30 @@ export function refMenu(ref: GitRef): MenuItem[] {
   items.push(
     'separator',
     {
-      label: 'Show Only This Branch',
-      action: () => setHiddenRefs(new Set(branches.map((b) => b.fullName).filter((n) => n !== ref.fullName))),
-    },
-    {
-      label: isHidden ? 'Show in Graph' : 'Hide in Graph',
-      action: () => {
-        const next = new Set(hiddenRefs);
-        if (!next.delete(ref.fullName)) next.add(ref.fullName);
-        setHiddenRefs(next);
-      },
-    },
-    ...(repoState?.status.branch && !isCurrent
-      ? [
-          {
-            label: `Show Only Commits Not in "${repoState.status.branch}"`,
-            action: () => updateFilter({ from: `refs/heads/${repoState.status.branch}`, to: ref.fullName }, true),
+      label: 'Show and Hide',
+      items: [
+        {
+          label: 'Show Only This Branch',
+          action: () => setHiddenRefs(new Set(branches.map((b) => b.fullName).filter((n) => n !== ref.fullName))),
+        },
+        {
+          label: isHidden ? 'Show in Graph' : 'Hide in Graph',
+          action: () => {
+            const next = new Set(hiddenRefs);
+            if (!next.delete(ref.fullName)) next.add(ref.fullName);
+            setHiddenRefs(next);
           },
-        ]
-      : []),
+        },
+        ...(repoState?.status.branch && !isCurrent
+          ? [
+              {
+                label: `Show Only Commits Not in "${repoState.status.branch}"`,
+                action: () => updateFilter({ from: `refs/heads/${repoState.status.branch}`, to: ref.fullName }, true),
+              },
+            ]
+          : []),
+      ],
+    },
     { label: 'Earlier Positions (Reflog)', action: () => post({ type: 'requestReflog', payload: { ref: ref.fullName } }) },
     copy('Copy Branch Name', refLabel(ref)),
     'separator'

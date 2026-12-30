@@ -5,7 +5,7 @@ import { groupSteps, hasOwnMessage, joinMessages, stepsError, type RebaseGroup }
 import { cancelRebase, moveRebaseStep, startRebase, updateRebase, updateRebaseStep } from '../controller';
 import { Icon, IconButton } from '../icons';
 import { useGraphStore } from '../store/graphStore';
-import { formatFullDate } from '../utils/dateFormatter';
+import { formatFullDate } from '../../shared/dates';
 import { useRichText } from './RichText';
 
 const actions: { action: RebaseAction; label: string; hint: string }[] = [

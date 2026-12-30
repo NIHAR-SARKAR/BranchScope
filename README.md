@@ -12,13 +12,73 @@
 
 ## 🎬 See It in Action
 
-[![BranchScope in action: browsing, searching and filtering the whole history, blame, committing, interactive rebase, undo, resolving a conflict, bisect, recovering a lost commit, and patches](./media/demo.webp)](https://github.com/NIHAR-SARKAR/BranchScope/blob/main/media/demo.mp4)
+[![BranchScope in action: the side bar dashboard, browsing, searching and filtering the whole history, blame, committing, interactive rebase, undo, resolving a conflict, bisect, recovering a lost commit, and patches](./media/demo.webp)](https://github.com/NIHAR-SARKAR/BranchScope/blob/main/media/demo.mp4)
 
-*Recorded in VS Code with version 0.7 on a copy of [recharts](https://github.com/recharts/recharts), a project with over 5,600 commits. Waiting times are shortened. Click the picture for the sharper video with voice and music.*
+*Recorded in VS Code with version 0.8 on a copy of [recharts](https://github.com/recharts/recharts), a project with over 5,600 commits. Waiting times are shortened. Click the picture for the sharper video with voice and music.*
+
+---
+
+## 📸 Screenshots
+
+**The dashboard in the side bar, beside the commit graph**
+
+![The BranchScope dashboard with its Open Commit Graph button, a map of the checked-out branch, changed files and recent commits, next to the commit graph](./docs/screenshots/dashboard.png)
+
+| Commit details | Interactive rebase |
+|---|---|
+| ![A selected commit with its message, author and changed files beside the graph](./docs/screenshots/details.png) | ![The rebase editor with one commit reworded and another folded into it](./docs/screenshots/rebase.png) |
+| **Search the whole history** | **Conflicts with real branch names** |
+| ![A search for tooltip without dependabot, with 440 commits found](./docs/screenshots/search.png) | ![A merge conflict with a button to keep the side of either branch](./docs/screenshots/conflict.png) |
+
+**Blame, colored by age**
+
+![Blame notes beside a file, with the commit of a line and a link to the version before it](./docs/screenshots/blame.png)
+
+*Click a picture to see it full size.*
+
+---
+
+## ⚖️ BranchScope and VS Code's Built-in Git
+
+VS Code's own Git support is good at everyday staging and syncing, and BranchScope works beside it: both use the same repository and the same staging area. BranchScope is for finding things in the history, and for changing it safely.
+
+**What BranchScope adds**
+
+| | BranchScope | Built-in Git |
+|---|---|---|
+| **Search commits** by message, author, file, or changed code | ✅ In the whole history | – |
+| **Filter** by author, date, branch, or label | ✅ | By branch |
+| **Interactive rebase**, reword, combine, drop | ✅ In a clear editor | Undo or amend the last commit |
+| **Undo** a rebase, reset, or drop | ✅ One click, keeps uncommitted changes | – |
+| **Reset and revert** from the graph | ✅ Several reverts at once | – |
+| **Bisect, reflog, patches** | ✅ | – |
+| **All files at an old commit** | ✅ Browse, compare, restore | – |
+| **Blame** | ✅ Every line, colored by age, and the file before a change | One line at a time |
+| **History of a file** | ✅ In the graph, also for folders | A list, for single files |
+| **Graph** | ✅ Full tab with columns, zoom, stashes, and drag to merge | Compact list in the side bar |
+| **Dialogs** | ✅ Show the exact Git command before it runs | – |
+
+**Where the built-in Git is the better choice**
+
+- Worktrees, cloning and creating repositories, and committing without hooks
+- Staging single lines, and the merge editor; BranchScope opens both for you
+- AI help, such as explaining changes
+- Translations: BranchScope is in English only
+
+If you mostly commit, pull, and push, the built-in Git is all you need. If you rebase, review older code, look for the cause of a bug, or work with many branches, BranchScope saves you the command line.
+
+*Compared with VS Code 1.151 in December 2026.*
 
 ---
 
 ## ✨ Features
+
+### 🧭 Dashboard in the Side Bar
+- One **Open Commit Graph** button at the top leads to the whole history
+- A small map shows how far your branch and the main branch have moved, next to what there is to commit, pull, and push
+- Changed files, recent commits, activity, branches, and stashes, each in a section you can collapse; long lists scroll in place
+- Commit, stash, publish, and sync without leaving the side bar; click a commit or a file to see it
+- Drag the view into the Explorer or Source Control to have it next to your files
 
 ### 🌳 Interactive Commit Graph
 - Fast canvas graph with bezier, straight, or angular lines, and lanes that stay put as more history loads
@@ -78,6 +138,8 @@
 ### 🎨 Native VS Code Feel
 - Follows your color theme and fonts, light or dark
 - Supports workspaces with several repositories
+- Tried with a repository of 120,000 commits and 2,800 branches and tags
+- Works with the keyboard alone, and describes commits and controls to screen readers
 - Sends no telemetry; author avatars are drawn locally from initials
 
 ---
@@ -115,7 +177,7 @@ npm run build
 ## 🚀 Usage
 
 ### Open the Graph
-- **Activity Bar:** Click the BranchScope icon, then **Open Graph**
+- **Activity Bar:** Click the BranchScope icon, then **Open Commit Graph**, a commit, or the branch name
 - **Command Palette:** `Ctrl+Shift+P` → "BranchScope: Open Graph"
 - **Keyboard Shortcut:** `Ctrl+Alt+G` / `Cmd+Alt+G`
 - **Source Control Panel:** Click the BranchScope icon in the SCM title bar
@@ -128,7 +190,7 @@ npm run build
 - **Right-click** commits, branches, tags, stashes, uncommitted changes, files, or the column header for all actions
 - **Ctrl/Cmd+scroll** to zoom, **middle-drag** to pan a wide graph
 - **Right-click** a file or folder in the Explorer for its history and blame, under **BranchScope**
-- **⋯** in the toolbar has patches, earlier positions, columns, details position, zoom, and remotes
+- **⋯** in the toolbar has the tips from the first start, patches, earlier positions, columns, details position, zoom, and remotes
 
 ### Keyboard Shortcuts
 
@@ -140,7 +202,9 @@ npm run build
 | `Alt+←` / `→` | Previous / next visited commit |
 | `Ctrl/Cmd+R` | Refresh |
 | `Ctrl/Cmd+S`, `Ctrl/Cmd+Shift+S` | Next / previous stash |
-| `↑` / `↓` | Commit above / below |
+| `↑` / `↓` | Commit above / below; also `Page Up` / `Page Down`, `Home` / `End` in the list |
+| `Enter`, then `Esc` | From the list to the details of a commit, and back |
+| `Shift+F10` or the menu key | Actions for the selected commit |
 | `Ctrl/Cmd+↑` / `↓` | Child / parent on the same branch; add `Shift` for the other branch of a merge |
 | `Ctrl/Cmd+Enter` | Commit, while writing the message; confirm a dialog |
 | `P` `R` `S` `F` `E` `D` | Pick, reword, squash, fixup, edit, or drop the focused commit while preparing a rebase |

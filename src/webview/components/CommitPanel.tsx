@@ -6,6 +6,7 @@ import { Icon, IconButton } from '../icons';
 import { useGraphStore } from '../store/graphStore';
 import { ignorePatterns } from '../utils/ignorePatterns';
 import { showMenu, type MenuItem } from './ContextMenu';
+import { pressable } from './pressable';
 
 /** Longer subjects are cut off in many places that show commits. */
 const SUBJECT_LIMIT = 72;
@@ -155,12 +156,13 @@ const Check: React.FC<{ label: string; title: string; checked: boolean; onChange
   </label>
 );
 
-const FileName: React.FC<{ path: string }> = ({ path }) => {
+/** Part of a line that reacts to clicks as a whole; this makes it work with the keyboard. */
+const FileName: React.FC<{ path: string; onPress: () => void }> = ({ path, onPress }) => {
   const parts = path.split('/');
   // Another repository inside this one is listed as a folder.
   const name = parts.pop() || `${parts.pop()}/`;
   return (
-    <span className="file-name grow ellipsis">
+    <span className="file-name grow ellipsis" {...pressable(onPress)}>
       {name} <span className="muted folder-name">{parts.join('/')}</span>
     </span>
   );
@@ -226,11 +228,8 @@ const FileSection: React.FC<{ title: string; files: ChangedFile[]; staged: boole
         <div
           key={file.path}
           className="file"
-          role="button"
-          tabIndex={0}
           title={`${statusNames[file.status]}: ${file.oldPath ? `${file.oldPath} → ` : ''}${file.path}`}
           onClick={() => open(file)}
-          onKeyDown={(e) => e.key === 'Enter' && open(file)}
           onContextMenu={(e) => showMenu(e, fileMenu(file))}
         >
           <input
@@ -241,7 +240,7 @@ const FileSection: React.FC<{ title: string; files: ChangedFile[]; staged: boole
             onChange={() => setStaged([file], !staged)}
           />
           <span className={`status status-${file.status}`}>{file.status}</span>
-          <FileName path={file.path} />
+          <FileName path={file.path} onPress={() => open(file)} />
           {!!file.insertions && <span className="added">+{file.insertions}</span>}
           {!!file.deletions && <span className="deleted">−{file.deletions}</span>}
         </div>
@@ -290,17 +289,14 @@ const Conflicts: React.FC<WorkingTree> = ({ conflicts, ours, theirs }) => {
           <div key={file.path} className="conflict">
             <div
               className="file"
-              role="button"
-              tabIndex={0}
               title={file.path}
               onClick={open}
-              onKeyDown={(e) => e.key === 'Enter' && open()}
               onContextMenu={(e) =>
                 showMenu(e, [...sides([file]), 'separator', { label: 'Copy Path', action: () => post({ type: 'copyText', payload: { text: file.path } }) }])
               }
             >
               <span className="status modified">!</span>
-              <FileName path={file.path} />
+              <FileName path={file.path} onPress={open} />
             </div>
             <div className="hint">{describe(file)}</div>
             <div className="conflict-actions">

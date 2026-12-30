@@ -1,3 +1,4 @@
+import { defaultLogOptions } from '../git/gitReader';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ALL, TestRepo } from './testRepo';
 
@@ -136,5 +137,53 @@ describe('unusual repositories', () => {
     repo.commit('a.txt', text, 'big');
     expect((await repo.client.getFileContent('HEAD', 'a.txt')) === text).toBe(true);
     repo.dispose();
+  });
+});
+
+describe('recent commits', () => {
+  it('compares the branch with its upstream', async () => {
+    const repo = new TestRepo();
+    try {
+      expect(await repo.client.getRecent(10)).toMatchObject({ commits: [], ahead: 0, behind: 0 });
+      const base = repo.commit('a', '1', 'base');
+      expect(await repo.client.getRecent(10)).toMatchObject({ commits: [{ message: 'base' }], ahead: 0, incoming: [] });
+
+      repo.git('checkout', '-q', '-b', 'other');
+      repo.commit('b', '1', 'theirs 1');
+      repo.commit('b', '2', 'theirs 2');
+      repo.git('checkout', '-q', 'main');
+      repo.git('branch', '-q', '--set-upstream-to=other');
+      const ours = repo.commit('c', '1', 'ours');
+      const recent = await repo.client.getRecent(10);
+      expect(recent).toMatchObject({ upstream: 'other', ahead: 1, behind: 2 });
+      expect(recent.commits.map((c) => c.hash)).toEqual([ours, base]);
+      expect(recent.incoming.map((c) => c.message)).toEqual(['theirs 2', 'theirs 1']);
+      expect([...recent.unpushed]).toEqual([ours]);
+
+      repo.git('branch', '-q', '-D', 'other');
+      expect(await repo.client.getRecent(1)).toMatchObject({ commits: [{ message: 'ours' }], incoming: [] });
+    } finally {
+      repo.dispose();
+    }
+  });
+});
+
+describe('tags turned off', () => {
+  it('leaves out their labels and the commits that only they keep', async () => {
+    const repo = new TestRepo();
+    try {
+      repo.commit('a', '1', 'base');
+      repo.git('tag', 'on-main');
+      repo.git('checkout', '-q', '--detach');
+      repo.commit('a', '2', 'only tagged');
+      repo.git('tag', 'aside');
+      repo.git('checkout', '-q', 'main');
+      const read = async (showTags: boolean) =>
+        (await repo.client.getLog(ALL, 0, 10, { ...defaultLogOptions, showTags })).commits.map((c) => [c.message, ...c.refs.map((r) => r.name)]);
+      expect(await read(true)).toEqual([['only tagged', 'aside'], ['base', 'main', 'on-main']]);
+      expect(await read(false)).toEqual([['base', 'main']]);
+    } finally {
+      repo.dispose();
+    }
   });
 });

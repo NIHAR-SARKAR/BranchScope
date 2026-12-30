@@ -1,4 +1,4 @@
-import type { DateFormat } from '../../shared/messages';
+import type { DateFormat } from './messages';
 
 export function formatDate(dateStr: string, format: DateFormat, now = new Date()): string {
   const date = new Date(dateStr);

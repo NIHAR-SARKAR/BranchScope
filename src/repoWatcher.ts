@@ -26,7 +26,18 @@ export class RepoWatcher implements vscode.Disposable {
         if (state.focused) this.schedule();
       })
     );
+    this.watchWorkingTree();
     void this.watchGitDirs();
+  }
+
+  /** Changes made by other programs, such as a command in the terminal, which none of the events above report. */
+  private watchWorkingTree(): void {
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(this.git.root), '**'));
+    const handle = (uri: vscode.Uri) => {
+      // Git's own folder is watched separately, and installed packages are ignored by Git.
+      if (!/(^|\/)(\.git|node_modules)(\/|$)/.test(path.relative(this.git.root, uri.fsPath).replace(/\\/g, '/'))) this.schedule();
+    };
+    this.disposables.push(watcher, watcher.onDidChange(handle), watcher.onDidCreate(handle), watcher.onDidDelete(handle));
   }
 
   private async watchGitDirs(): Promise<void> {

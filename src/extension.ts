@@ -3,14 +3,14 @@ import * as vscode from 'vscode';
 import { BlameNotes } from './blame';
 import { GitClient } from './git/gitClient';
 import { setGitPath } from './git/run';
-import { GraphPanel, PANEL_TYPE } from './graphPanel';
-import type { Operations } from './operations';
-import { discoverRepositories, findRoot, locateFile, locateFolder } from './repositories';
+import { GraphPanel, PANEL_TYPE, undoStorage } from './graphPanel';
+import { Operations } from './operations';
+import { discoverRepositories, findRoot, locateFile, locateFolder, samePath } from './repositories';
 import { Reviews } from './reviews';
 import { RevisionFiles } from './revisionFiles';
 import { configuredGitPaths } from './settings';
 import { UNCOMMITTED } from './shared/messages';
-import { BranchScopeLauncherProvider } from './views/branchScopeView';
+import { DashboardViewProvider } from './views/dashboard';
 
 export function activate(context: vscode.ExtensionContext): void {
   let panel: GraphPanel | undefined;
@@ -44,13 +44,71 @@ export function activate(context: vscode.ExtensionContext): void {
         initial,
         filePath,
         blame,
-        () => {
-          panel = undefined;
+        {
+          onDispose: () => {
+            panel = undefined;
+          },
+          onRepoChanged: (shown) => dashboard.show(shown),
         },
         restored
       );
+      dashboard.show(initial);
     }
     return panel;
+  };
+
+  const dashboard = new DashboardViewProvider(
+    context.extensionUri,
+    context.workspaceState,
+    async () => {
+      if (!(await findGit())) throw new Error('Git not found in PATH. Please install Git.');
+      return panel?.root ?? (await activeFileRoot()) ?? (await discoverRepositories())[0]?.root;
+    },
+    async (stash) => (await getOperations())?.tagsAndStashes.applyStash('apply', stash)
+  );
+
+  /** Opens the graph of a repository, without starting over when it is already shown. */
+  const showRepository = async (root: string): Promise<GraphPanel | undefined> => {
+    if (!panel || !samePath(panel.root, root)) return showPanel(root);
+    panel.reveal();
+    return panel;
+  };
+
+  let withoutGraph: { root: string; operations: Operations } | undefined;
+  /** Actions that work without the graph, which opens only when they have a question or meet a conflict. */
+  const getOperations = async (): Promise<Operations | undefined> => {
+    const root = panel?.root ?? dashboard.root ?? (await activeFileRoot()) ?? (await discoverRepositories())[0]?.root;
+    if (!root) return (await showPanel())?.operations;
+    if (panel) return panel.operations;
+    if (!(await findGit())) return undefined;
+    if (withoutGraph?.root === root) return withoutGraph.operations;
+    const operations = new Operations(
+      new GitClient(root),
+      {
+        onFinished: () => dashboard.refresh(),
+        onFilesChanged: () => dashboard.refresh(),
+        onCommitted: () => undefined,
+        ask: async (dialog) => (await showRepository(root))?.ask(dialog),
+        open: async (hash, isLost) => (await showRepository(root))?.open({ to: hash, isLost }),
+        // Rebases are only planned in the graph.
+        openRebase: () => undefined,
+        onRebaseStarted: () => undefined,
+      },
+      undoStorage(context, root)
+    );
+    withoutGraph = { root, operations };
+    return operations;
+  };
+
+  const chooseRepository = async () => {
+    const repos = await discoverRepositories();
+    const picked = await vscode.window.showQuickPick(
+      repos.map(({ root, name }) => ({ label: name, description: root, root })),
+      { placeHolder: 'Repository to show' }
+    );
+    if (!picked) return;
+    if (panel) panel.show(picked.root);
+    dashboard.show(picked.root);
   };
 
   const blame = new BlameNotes(async (root, hash) => {
@@ -86,11 +144,13 @@ export function activate(context: vscode.ExtensionContext): void {
     if (opened) action(opened);
   };
 
-  const withOperations = (action: (operations: Operations) => Promise<void>) => async () => {
-    const opened = await showPanel();
-    if (!opened) return;
+  const withOperations = (
+    action: (operations: Operations) => Promise<void>,
+    find = async () => (await showPanel())?.operations
+  ) => async () => {
     try {
-      await action(opened.operations);
+      const operations = await find();
+      if (operations) await action(operations);
     } catch (err) {
       void vscode.window.showErrorMessage(`BranchScope: ${(err as Error).message}`);
     }
@@ -129,7 +189,19 @@ export function activate(context: vscode.ExtensionContext): void {
   const command = vscode.commands.registerCommand;
   context.subscriptions.push(
     command('branchscope.open', () => showPanel()),
-    command('branchscope.refresh', withPanel((p) => p.refresh())),
+    command('branchscope.refresh', () => {
+      panel?.refresh();
+      dashboard.refresh();
+    }),
+    command('branchscope.openCommit', async (root: string, hash?: string) => {
+      const opened = await showRepository(root);
+      if (hash) opened?.open({ to: hash });
+    }),
+    // Run from the right-click menu of a commit in the side bar.
+    command('branchscope.copyHash', async (entry?: { hash?: string }) => {
+      if (entry?.hash) await vscode.env.clipboard.writeText(entry.hash);
+    }),
+    command('branchscope.chooseRepository', chooseRepository),
     command('branchscope.toggleRemotes', withPanel((p) => p.toggleRemotes())),
     command('branchscope.openSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', 'branchscope')
@@ -138,9 +210,9 @@ export function activate(context: vscode.ExtensionContext): void {
     command('branchscope.addTag', withOperations((o) => o.tagsAndStashes.addTag('HEAD'))),
     command('branchscope.deleteTag', withOperations((o) => o.tagsAndStashes.pickAndDeleteTag())),
     command('branchscope.commit', withPanel((p) => p.open({ to: UNCOMMITTED }))),
-    command('branchscope.fetch', withOperations((o) => o.remotes.fetch())),
-    command('branchscope.pull', withOperations((o) => o.remotes.pull())),
-    command('branchscope.push', withOperations((o) => o.remotes.push())),
+    command('branchscope.fetch', withOperations((o) => o.remotes.fetch(), getOperations)),
+    command('branchscope.pull', withOperations((o) => o.remotes.pull(), getOperations)),
+    command('branchscope.push', withOperations((o) => o.remotes.push(), getOperations)),
     command('branchscope.stash', withOperations((o) => o.tagsAndStashes.stashChanges())),
     command('branchscope.undo', withOperations((o) => o.history.undo())),
     command('branchscope.goToCommit', withOperations((o) => o.files.goTo())),
@@ -163,7 +235,7 @@ export function activate(context: vscode.ExtensionContext): void {
         if (panel || !(await showPanel(undefined, undefined, restored))) restored.dispose();
       },
     }),
-    vscode.window.registerTreeDataProvider('branchscope.launcher', new BranchScopeLauncherProvider()),
+    dashboard,
     RevisionFiles.register(),
     blame,
     { dispose: () => panel?.dispose() }

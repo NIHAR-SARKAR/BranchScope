@@ -53,7 +53,11 @@ function handleKey(e: KeyboardEvent, focusSearch: () => void): boolean {
 
   switch (e.key) {
     case 'Escape':
-      if (selectedHash || comparison || tag) clearSelection();
+      if (selectedHash || comparison || tag) {
+        const wasInDetails = !!document.activeElement?.closest('.details');
+        clearSelection();
+        if (wasInDetails) document.querySelector<HTMLElement>('.scroller')?.focus();
+      }
       else if (reflog) closeReflog();
       else return false;
       return true;

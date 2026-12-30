@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { getBranchColor, hashString } from '../webview/utils/colorManager';
+import { getBranchColor, hashString, textBackground } from '../webview/utils/colorManager';
+
+describe('textBackground', () => {
+  it('darkens bright colours only', () => {
+    expect(textBackground('#202020')).toBe('rgb(32, 32, 32)');
+    const [r, g, b] = textBackground('#ffff00').match(/\d+/g)!.map(Number);
+    expect(r).toBeLessThan(140);
+    expect([g, b]).toEqual([r, 0]);
+  });
+});
 
 describe('color manager', () => {
   it('assigns consistent colors to the same branch', () => {

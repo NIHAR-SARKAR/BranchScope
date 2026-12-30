@@ -268,6 +268,8 @@ export interface UiState {
   columns: Record<ColumnId, { visible: boolean; width: number }>;
   /** Hides the commits between branches, merges and labels. */
   collapse: boolean;
+  /** The introduction was closed. */
+  tipsSeen: boolean;
 }
 export type ColumnId = 'date' | 'author' | 'hash';
 

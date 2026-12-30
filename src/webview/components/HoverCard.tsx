@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { UNCOMMITTED, type GitCommit } from '../../shared/messages';
 import { requestContaining } from '../controller';
 import { useGraphStore } from '../store/graphStore';
-import { formatFullDate } from '../utils/dateFormatter';
+import { formatFullDate } from '../../shared/dates';
 import { useRichText } from './RichText';
 
 const MAX_REFS = 12;

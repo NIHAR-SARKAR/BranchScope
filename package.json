@@ -2,7 +2,7 @@
   "name": "branchscope",
   "displayName": "BranchScope",
   "description": "A modern, interactive Git commit graph for VS Code.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "NIHAR-SARKAR",
   "license": "MIT",
   "repository": {
@@ -153,6 +153,17 @@
         "command": "branchscope.applyPatch",
         "title": "Apply Patch...",
         "category": "BranchScope"
+      },
+      {
+        "command": "branchscope.copyHash",
+        "title": "Copy Hash",
+        "category": "BranchScope"
+      },
+      {
+        "command": "branchscope.chooseRepository",
+        "title": "Choose Repository",
+        "category": "BranchScope",
+        "icon": "$(repo)"
       }
     ],
     "keybindings": [
@@ -387,9 +398,11 @@
       "branchscope": [
         {
           "id": "branchscope.launcher",
-          "name": "BranchScope",
-          "type": "tree",
-          "when": "gitOpenRepositoryCount >= 1"
+          "name": "Dashboard",
+          "type": "webview",
+          "when": "gitOpenRepositoryCount >= 1",
+          "contextualTitle": "BranchScope",
+          "icon": "media/branchscope-icon.svg"
         }
       ]
     },
@@ -403,8 +416,38 @@
       ],
       "view/title": [
         {
+          "command": "branchscope.fetch",
+          "group": "navigation@1",
+          "when": "view == branchscope.launcher"
+        },
+        {
+          "command": "branchscope.pull",
+          "group": "navigation@2",
+          "when": "view == branchscope.launcher"
+        },
+        {
+          "command": "branchscope.push",
+          "group": "navigation@3",
+          "when": "view == branchscope.launcher"
+        },
+        {
           "command": "branchscope.open",
-          "group": "navigation",
+          "group": "navigation@4",
+          "when": "view == branchscope.launcher"
+        },
+        {
+          "command": "branchscope.chooseRepository",
+          "group": "1@1",
+          "when": "view == branchscope.launcher && gitOpenRepositoryCount > 1"
+        },
+        {
+          "command": "branchscope.refresh",
+          "group": "1@2",
+          "when": "view == branchscope.launcher"
+        },
+        {
+          "command": "branchscope.openSettings",
+          "group": "2@1",
           "when": "view == branchscope.launcher"
         }
       ],
@@ -459,6 +502,17 @@
         {
           "command": "branchscope.blameBefore",
           "when": "branchscope.hasBlame"
+        },
+        {
+          "command": "branchscope.copyHash",
+          "when": "false"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "branchscope.copyHash",
+          "group": "1@1",
+          "when": "webviewId == branchscope.launcher && webviewSection == commit"
         }
       ]
     },

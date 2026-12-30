@@ -4,9 +4,10 @@ import type { GitCommit, ReflogEntry } from '../../shared/messages';
 import { closeReflog, post, selectCommit } from '../controller';
 import { IconButton } from '../icons';
 import { useGraphStore } from '../store/graphStore';
-import { formatDate, formatFullDate } from '../utils/dateFormatter';
+import { formatDate, formatFullDate } from '../../shared/dates';
 import { showMenu } from './ContextMenu';
 import { rowMenu } from './menus';
+import { pressable } from './pressable';
 
 const toRow = (entry: ReflogEntry): GitCommit => ({ ...entry, commitDate: entry.date, refs: [] });
 
@@ -43,16 +44,13 @@ export const ReflogView: React.FC = () => {
             <div
               key={entry.name}
               className={`reflog-entry ${entry.hash === selectedHash ? 'selected' : ''}`}
-              role="button"
-              tabIndex={0}
               onClick={() => selectCommit(entry.hash)}
-              onKeyDown={(e) => e.target === e.currentTarget && e.key === 'Enter' && selectCommit(entry.hash)}
               onContextMenu={(e) => showMenu(e, rowMenu(toRow(entry)))}
             >
               <span className="link" title={entry.name}>
                 {entry.shortHash}
               </span>
-              <span className="grow">
+              <span className="grow" {...pressable(() => selectCommit(entry.hash))}>
                 <div className="ellipsis" title={entry.action}>
                   {entry.action || entry.message}
                 </div>

@@ -11,24 +11,49 @@ export type MenuItem =
   | { label: string; back: MenuItem[] }
   | 'separator';
 
-const useMenu = create<{ x: number; y: number; items: MenuItem[] | null }>(() => ({ x: 0, y: 0, items: null }));
+interface MenuState {
+  x: number;
+  y: number;
+  items: MenuItem[] | null;
+  /** Opened with the keyboard, so that the first entry is highlighted. */
+  hasKeyboard: boolean;
+}
+const useMenu = create<MenuState>(() => ({ x: 0, y: 0, items: null, hasKeyboard: false }));
+/** Gets the focus back when the menu closes. */
+let opener: Element | null = null;
 
-/** Opens a menu at the pointer, or below the clicked button. */
-export function showMenu(e: React.MouseEvent, items: MenuItem[]): void {
+/** Whether an event for a context menu comes from the keyboard. */
+export const isFromKeyboard = (e: React.MouseEvent) => (e.type === 'click' ? e.detail === 0 : e.button !== 2);
+
+/** Opens a menu at the pointer, below the clicked button, or below another element. */
+export function showMenu(e: React.MouseEvent, items: MenuItem[], anchor?: Element | null): void {
   e.preventDefault();
   e.stopPropagation();
+  opener = document.activeElement;
+  const hasKeyboard = isFromKeyboard(e);
+  if (anchor) {
+    const rect = anchor.getBoundingClientRect();
+    useMenu.setState({ x: rect.left + 24, y: rect.bottom, items, hasKeyboard });
+    return;
+  }
   if (e.type === 'click') {
     const rect = e.currentTarget.getBoundingClientRect();
-    useMenu.setState({ x: rect.left, y: rect.bottom + 4, items });
+    useMenu.setState({ x: rect.left, y: rect.bottom + 4, items, hasKeyboard });
   } else {
-    useMenu.setState({ x: e.clientX, y: e.clientY, items });
+    useMenu.setState({ x: e.clientX, y: e.clientY, items, hasKeyboard });
   }
 }
 
 const close = () => useMenu.setState({ items: null });
 
+/** Closes the menu for good, which puts the focus back where it was. */
+function finish(): void {
+  close();
+  if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+}
+
 export const ContextMenu: React.FC = () => {
-  const { x, y, items } = useMenu();
+  const { x, y, items, hasKeyboard } = useMenu();
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: x, top: y });
 
@@ -40,8 +65,8 @@ export const ContextMenu: React.FC = () => {
       left: Math.max(0, Math.min(x, window.innerWidth - el.offsetWidth - 4)),
       top: Math.max(0, Math.min(y, window.innerHeight - el.offsetHeight - 4)),
     });
-    el.focus();
-  }, [x, y, items]);
+    (hasKeyboard ? el.querySelector('button') ?? el : el).focus();
+  }, [x, y, items, hasKeyboard]);
 
   useEffect(() => {
     window.addEventListener('blur', close);
@@ -53,7 +78,10 @@ export const ContextMenu: React.FC = () => {
   const onKeyDown = (e: React.KeyboardEvent) => {
     // The graph has shortcuts for the same keys.
     e.stopPropagation();
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault();
+      finish();
+    }
     // An entry with more actions opens and closes with the arrow keys as well.
     const focused = document.activeElement as HTMLElement | null;
     if ((e.key === 'ArrowRight' && focused?.dataset.kind === 'more') || (e.key === 'ArrowLeft' && ref.current?.querySelector('[data-kind=back]'))) {
@@ -71,25 +99,25 @@ export const ContextMenu: React.FC = () => {
     <>
       <div
         className="backdrop"
-        onClick={close}
+        onClick={finish}
         onContextMenu={(e) => {
           e.preventDefault();
-          close();
+          finish();
         }}
       />
       <div ref={ref} className="menu" role="menu" tabIndex={-1} style={position} onKeyDown={onKeyDown}>
         {items.map((item, i) =>
           item === 'separator' ? (
-            <div key={i} className="menu-separator" />
+            <div key={i} role="separator" className="menu-separator" />
           ) : 'items' in item ? (
             <button
               key={i}
               type="button"
               role="menuitem"
-              aria-haspopup
+              aria-haspopup="menu"
               data-kind="more"
               className="menu-item"
-              onClick={() => useMenu.setState({ items: [{ back: items, label: item.label }, 'separator', ...item.items] })}
+              onClick={(e) => useMenu.setState({ items: [{ back: items, label: item.label }, 'separator', ...item.items], hasKeyboard: hasKeyboard || isFromKeyboard(e) })}
             >
               <span className="menu-check" />
               <span className="grow">{item.label}</span>
@@ -106,10 +134,11 @@ export const ContextMenu: React.FC = () => {
             <button
               key={i}
               type="button"
-              role="menuitem"
+              role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+              aria-checked={item.checked}
               className={`menu-item ${item.danger ? 'danger' : ''}`}
               onClick={() => {
-                close();
+                finish();
                 item.action();
               }}
             >

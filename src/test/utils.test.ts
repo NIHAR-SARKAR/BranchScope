@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildRemoteCommitUrl } from '../git/remoteUrl';
 import type { GitCommit } from '../shared/messages';
-import { formatDate } from '../webview/utils/dateFormatter';
+import { formatDate } from '../shared/dates';
 import { createMatcher, type Searchable, type SearchScope } from '../shared/search';
 import { collapsedNodes, collapseRuns } from '../webview/utils/collapse';
 import { adjacentNodes } from '../webview/utils/graphLayout';
